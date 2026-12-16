@@ -70,6 +70,39 @@ def test_deepseek_metadata_prompt_uses_segment_transcript_and_enforces_title_suf
     assert captured["payload"]["thinking"] == {"type": "disabled"}
 
 
+def test_deepseek_preserves_original_facebook_description(monkeypatch):
+    import json
+    from app.config import get_settings
+    from app.services import deepseek
+
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("APP_SECRET_KEY", "012345678901234567890123456789")
+    monkeypatch.setenv("JWT_SECRET", "abcdefghijklmnopqrstuvwxyz123456")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    get_settings.cache_clear()
+
+    class Response:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"choices": [{"message": {"content": json.dumps({
+                "title": "Generated title", "description": "Long AI rewrite that must not replace Facebook text.",
+                "hashtags": ["generated"], "tags": ["topic"], "category_id": "22",
+                "thumbnail_text": "Key moment"
+            })}}]}
+
+    monkeypatch.setattr(deepseek, "reserve_deepseek_budget", lambda settings: None)
+    monkeypatch.setattr(deepseek.httpx, "post", lambda *args, **kwargs: Response())
+    try:
+        result = deepseek.generate_segment("https://facebook.com/video/1", 1, 1,
+            0, 120, "Original", "Transcript", source_description="Original Facebook description.")
+    finally:
+        get_settings.cache_clear()
+
+    assert result["description"] == "Original Facebook description."
+    assert result["hashtags"] == []
+
+
 def test_transcription_runs_locally_and_writes_timestamped_cache(monkeypatch, tmp_path: Path):
     import sys
     from types import SimpleNamespace

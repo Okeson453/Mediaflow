@@ -1,3 +1,8 @@
+## 1.2.9
+
+- Preserve the original Facebook post description as the authoritative YouTube description when available.
+- Prevent AI metadata generation from replacing it with a longer transcript-based rewrite; empty descriptions retain concise fallback metadata.
+
 ## 1.2.8
 
 - Accepted Facebook share-video URLs such as `/share/v/.../` and route them through the controlled redirect resolver before downloading.

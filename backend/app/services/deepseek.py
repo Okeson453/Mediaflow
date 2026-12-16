@@ -154,6 +154,13 @@ Return JSON keys title,description,hashtags,tags,category_id,thumbnail_text.
                  "hashtags": [], "tags": [], "category_id": "22", "thumbnail_text": f"PART {segment_number}",
                  "_manual_review_required": True}
 
+    # Keep the original Facebook post description authoritative. DeepSeek may
+    # generate titles, tags, and hashtags, but must not replace a user's source
+    # description with a longer transcript-based rewrite. Empty source
+    # descriptions continue to use the concise provider/fallback description.
+    if str(source_description or "").strip():
+        d["description"] = str(source_description).strip()[:4900]
+        d["hashtags"] = []
     d["thumbnail_text"] = str(d.get("thumbnail_text") or f"PART {segment_number}")[:120]
     d = normalize_youtube_metadata(d, segment_number, total_segments)
     return d

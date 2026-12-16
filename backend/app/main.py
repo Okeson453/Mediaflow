@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
             db.commit()
     yield
 
-app=FastAPI(title="MediaFlow Automation",version="1.2.8",lifespan=lifespan)
+app=FastAPI(title="MediaFlow Automation",version="1.2.9",lifespan=lifespan)
 
 @app.middleware("http")
 async def apply_named_edge_client_ip(request: Request, call_next):
