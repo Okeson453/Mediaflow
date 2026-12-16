@@ -1,0 +1,76 @@
+# MediaFlow Railway variables
+# Paste into Railway's Raw Editor, then replace every <...> value.
+# Do not commit real secrets to GitHub.
+# Railway normally supplies PORT automatically; do not add it manually.
+
+# Required on API, Worker, and Scheduler
+APP_ENV=production
+APP_SECRET_KEY=<generate-a-unique-secret-at-least-32-characters>
+JWT_SECRET=<generate-a-different-unique-secret-at-least-32-characters>
+BOOTSTRAP_ADMIN_EMAIL=admin@example.com
+BOOTSTRAP_ADMIN_PASSWORD=<strong-bootstrap-password>
+TOKEN_ENCRYPTION_KEY=<generate-a-Fernet-key>
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+MEDIA_ROOT=/data/media
+YTDLP_EGRESS_PROXY=http://<facebook-egress-proxy-service>:3128
+
+# Required for browser/API and Google publishing
+FRONTEND_ORIGIN=https://<your-frontend-domain>
+GOOGLE_REDIRECT_URI=https://<your-api-domain>/api/integrations/google/callback
+GOOGLE_CLIENT_ID=<google-oauth-client-id>
+GOOGLE_CLIENT_SECRET=<google-oauth-client-secret>
+
+# Railway ingress and account access
+CLIENT_IP_HEADER=X-Real-IP
+ALLOWED_USER_EMAILS=user1@example.com,user2@example.com
+SHARED_LOGIN_PASSWORD=<shared-password-at-least-12-characters>
+
+# Required/recommended worker and queue settings
+MEDIA_CONCURRENCY=1
+PUBLISH_CONCURRENCY=2
+CELERY_MAX_TASKS_PER_CHILD=10
+CELERY_MAX_MEMORY_PER_CHILD=2097152
+CELERY_VISIBILITY_TIMEOUT_SECONDS=43200
+MEDIA_TASK_SOFT_LIMIT_SECONDS=21600
+MEDIA_TASK_HARD_LIMIT_SECONDS=22200
+PUBLISH_TASK_SOFT_LIMIT_SECONDS=3600
+PUBLISH_TASK_HARD_LIMIT_SECONDS=3900
+
+# Publishing policy: automatic parts are always six hours apart
+PUBLISH_INTERVAL_MINUTES=360
+YOUTUBE_DAILY_QUOTA_UNITS=10000
+YOUTUBE_UPLOAD_QUOTA_UNITS=1750
+
+# Media and persistent-volume settings
+MAX_DOWNLOAD_BYTES=21474836480
+MIN_FREE_DISK_GB=5
+ORIGINAL_RETENTION_HOURS=24
+FFMPEG_THREADS=2
+DOWNLOAD_RATE_LIMIT_BYTES=0
+
+# Metadata and transcription defaults
+DEEPSEEK_ENABLED=true
+DEEPSEEK_API_KEY=<deepseek-api-key-or-leave-empty-to-use-manual-fallback>
+DEEPSEEK_MONTHLY_REQUEST_BUDGET=1000
+DEEPSEEK_REDACT_PII=true
+VISUAL_METADATA_ENABLED=false
+TRANSCRIPTION_ENABLED=true
+WHISPER_MODEL=base
+WHISPER_DEVICE=cpu
+WHISPER_COMPUTE_TYPE=int8
+WHISPER_CACHE_DIR=/data/media/models
+
+# Monitoring and retention
+PROMETHEUS_METRICS_TOKEN=<long-random-metrics-token>
+OAUTH_STATE_RETENTION_DAYS=2
+JOB_LOG_RETENTION_DAYS=90
+
+# Optional Facebook cookies for authorized login-required content.
+# Mount the file read-only and set the path only when needed.
+# YTDLP_COOKIES_FILE=/run/secrets/facebook-cookies.txt
+
+# Optional outbound provider proxy variables. Keep internal services out of the proxy.
+# HTTP_PROXY=http://<worker-egress-proxy-service>:3129
+# HTTPS_PROXY=http://<worker-egress-proxy-service>:3129
+# NO_PROXY=localhost,127.0.0.1,Postgres,Redis,<facebook-egress-proxy-service>,<worker-egress-proxy-service>

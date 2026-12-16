@@ -16,6 +16,65 @@ Keep the worker at one replica unless concurrency, disk capacity, and per-segmen
 
 The worker reconnects indefinitely while Redis is unavailable, acknowledges tasks late, rejects tasks when a worker is lost, and recycles child processes after `CELERY_MAX_TASKS_PER_CHILD` tasks (default 10). Set `CELERY_MAX_MEMORY_PER_CHILD` in KiB to recycle a child after it exceeds a memory threshold. `MEDIA_CONCURRENCY` and `PUBLISH_CONCURRENCY` are configurable, but increase them only after measuring CPU, RAM, disk I/O, and shared-volume contention.
 
+## Railway variables: paste into Raw Editor
+
+The API, Worker, and Scheduler must receive the same shared backend variables. The attached deployment log showed the API failing during Alembic startup because `APP_SECRET_KEY` and `JWT_SECRET` were missing. Both are mandatory in production, as are `BOOTSTRAP_ADMIN_PASSWORD`, `TOKEN_ENCRYPTION_KEY`, an HTTPS `GOOGLE_REDIRECT_URI`, and `YTDLP_EGRESS_PROXY`.
+
+Use [`deploy/railway-variables.example`](./railway-variables.example) as the copy-ready template. Replace every value in angle brackets before deploying, and do not commit the completed values to GitHub. For Railway service references, use the exact names of your PostgreSQL and Redis services, for example:
+
+```env
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+REDIS_URL=${{Redis.REDIS_URL}}
+```
+
+Set these variables on **API**, **Worker**, and **Scheduler**:
+
+| Variable | Required value or rule |
+|---|---|
+| `APP_ENV` | `production` |
+| `APP_SECRET_KEY` | Unique random value, at least 24 characters |
+| `JWT_SECRET` | Different unique random value, at least 24 characters |
+| `BOOTSTRAP_ADMIN_EMAIL` | Initial administrator email |
+| `BOOTSTRAP_ADMIN_PASSWORD` | Strong non-placeholder password |
+| `TOKEN_ENCRYPTION_KEY` | Fernet key for OAuth token storage |
+| `DATABASE_URL` | Railway PostgreSQL reference or connection URL |
+| `REDIS_URL` | Railway Redis reference or connection URL |
+| `MEDIA_ROOT` | `/data/media` on Worker; same value is safe on other services |
+| `YTDLP_EGRESS_PROXY` | Reachable Facebook-only egress proxy URL |
+| `GOOGLE_REDIRECT_URI` | Exact public HTTPS callback URL |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
+| `FRONTEND_ORIGIN` | Exact public frontend origin, including `https://` and no trailing path |
+| `CLIENT_IP_HEADER` | `X-Real-IP` only when Railway ingress overwrites it |
+| `PUBLISH_INTERVAL_MINUTES` | `360`; automatic publishing is enforced at six hours |
+
+Set these account variables on the **API** and copy them to Worker/Scheduler if those services import the same application settings:
+
+```env
+ALLOWED_USER_EMAILS=user1@example.com,user2@example.com
+SHARED_LOGIN_PASSWORD=<at-least-12-character-password>
+```
+
+Set the worker resilience and persistent-volume variables on **Worker**:
+
+```env
+MEDIA_CONCURRENCY=1
+PUBLISH_CONCURRENCY=2
+CELERY_MAX_TASKS_PER_CHILD=10
+CELERY_MAX_MEMORY_PER_CHILD=2097152
+CELERY_VISIBILITY_TIMEOUT_SECONDS=43200
+MEDIA_TASK_SOFT_LIMIT_SECONDS=21600
+MEDIA_TASK_HARD_LIMIT_SECONDS=22200
+PUBLISH_TASK_SOFT_LIMIT_SECONDS=3600
+PUBLISH_TASK_HARD_LIMIT_SECONDS=3900
+MAX_DOWNLOAD_BYTES=21474836480
+MIN_FREE_DISK_GB=5
+```
+
+The complete copy-ready list, including optional DeepSeek, transcription, monitoring, retention, quota, proxy, and Facebook-cookie settings, is in `deploy/railway-variables.example`. Generate secrets before pasting them. For example, generate the two application secrets with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and generate `TOKEN_ENCRYPTION_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+
+After adding variables, redeploy the API first and confirm `/health` is healthy and Alembic completes. Then deploy Worker and Scheduler. Attach persistent storage at `/data/media` to Worker; variables alone cannot replace that volume.
+
 ## Publishing recovery safeguards
 
 YouTube publishing failures are classified before retrying. Quota exhaustion pauses all publishing until 00:05 America/Los_Angeles; user-rate-limit failures pause publishing for ten minutes; transport failures are counted over a two-minute window and trigger a ten-minute global pause only after three failures. Permanent API errors are not retried. An `invalid_grant` refresh failure pauses publishing until the Google account is reconnected in the dashboard; a successful OAuth callback clears the pause and wakes the scheduler.
