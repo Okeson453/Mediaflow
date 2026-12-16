@@ -14,6 +14,8 @@ YouTube quota accounting uses the `America/Los_Angeles` calendar day and automat
 
 Keep the worker at one replica unless concurrency, disk capacity, and per-segment execution behavior have been load-tested. Persistent worker storage must accommodate the source file plus generated clips and temporary FFmpeg/transcription artifacts.
 
+The worker reconnects indefinitely while Redis is unavailable, acknowledges tasks late, rejects tasks when a worker is lost, and recycles child processes after `CELERY_MAX_TASKS_PER_CHILD` tasks (default 10). Set `CELERY_MAX_MEMORY_PER_CHILD` in KiB to recycle a child after it exceeds a memory threshold. `MEDIA_CONCURRENCY` and `PUBLISH_CONCURRENCY` are configurable, but increase them only after measuring CPU, RAM, disk I/O, and shared-volume contention.
+
 ## Publishing recovery safeguards
 
 YouTube publishing failures are classified before retrying. Quota exhaustion pauses all publishing until 00:05 America/Los_Angeles; user-rate-limit failures pause publishing for ten minutes; transport failures are counted over a two-minute window and trigger a ten-minute global pause only after three failures. Permanent API errors are not retried. An `invalid_grant` refresh failure pauses publishing until the Google account is reconnected in the dashboard; a successful OAuth callback clears the pause and wakes the scheduler.

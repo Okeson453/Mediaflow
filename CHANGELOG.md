@@ -1,3 +1,9 @@
+## 1.2.7
+
+- Hardened workers for Redis interruptions with indefinite broker reconnect-on-startup and task publish retries.
+- Added child-process recycling after a bounded task count, optional per-child memory limits, and configurable media/publish concurrency.
+- Preserved late acknowledgements, worker-loss rejection, execution leases, and task-specific time limits.
+
 ## 1.2.6
 
 - Namespaced newly downloaded worker media under `MEDIA_ROOT/users/{user_id}/jobs/{job_id}` so accounts do not share physical working directories.

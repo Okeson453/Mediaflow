@@ -100,8 +100,12 @@ def test_api_has_job_dns_and_sse_admission_limits():
 
 def test_worker_entrypoint_runs_two_consumers_in_one_shared_container():
     worker = (ROOT / "worker-entrypoint.sh").read_text()
-    assert "--queues=media --concurrency=1" in worker
-    assert "--queues=publish --concurrency=2" in worker
+    assert 'MEDIA_CONCURRENCY="${MEDIA_CONCURRENCY:-1}"' in worker
+    assert 'PUBLISH_CONCURRENCY="${PUBLISH_CONCURRENCY:-2}"' in worker
+    assert "--queues=media --concurrency=\"$MEDIA_CONCURRENCY\"" in worker
+    assert "--queues=publish --concurrency=\"$PUBLISH_CONCURRENCY\"" in worker
+    assert "--max-tasks-per-child=\"$MAX_TASKS_PER_CHILD\"" in worker
+    assert "--max-memory-per-child=\"$MAX_MEMORY_PER_CHILD\"" in worker
     assert "wait -n" in worker and "trap cleanup INT TERM EXIT" in worker
 
 
