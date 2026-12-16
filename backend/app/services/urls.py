@@ -12,10 +12,11 @@ def validate_url(raw, resolve=True):
     if host not in ALLOWED: raise HTTPException(422,"Only approved Facebook hosts are allowed")
     path = p.path.lower().rstrip("/")
     is_short_link = host == "fb.watch" and bool(path.strip("/"))
+    is_share_link = host in {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"} and path.startswith("/share/v/") and bool(path.removeprefix("/share/v/").strip("/"))
     is_watch_link = path == "/watch" and bool(parse_qs(p.query).get("v"))
     is_video_path = any(part in path for part in ("/videos/", "/video/", "/reel/"))
-    if not (is_short_link or is_watch_link or is_video_path):
-        raise HTTPException(422,"A direct Facebook video URL is required; profile, page, group, and collection URLs are not supported")
+    if not (is_short_link or is_share_link or is_watch_link or is_video_path):
+        raise HTTPException(422,"A direct Facebook video or Facebook share URL is required; profile, page, group, and collection URLs are not supported")
     if resolve:
       resolve_host(host)
     return canonicalize_facebook_url(raw)

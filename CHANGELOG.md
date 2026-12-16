@@ -1,3 +1,8 @@
+## 1.2.8
+
+- Accepted Facebook share-video URLs such as `/share/v/.../` and route them through the controlled redirect resolver before downloading.
+- Kept approved-host, public-DNS, and final direct-video validation in place.
+
 ## 1.2.7
 
 - Hardened workers for Redis interruptions with indefinite broker reconnect-on-startup and task publish retries.

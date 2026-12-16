@@ -55,7 +55,7 @@ async def lifespan(app: FastAPI):
             db.commit()
     yield
 
-app=FastAPI(title="MediaFlow Automation",version="1.2.7",lifespan=lifespan)
+app=FastAPI(title="MediaFlow Automation",version="1.2.8",lifespan=lifespan)
 
 @app.middleware("http")
 async def apply_named_edge_client_ip(request: Request, call_next):
@@ -134,7 +134,8 @@ def submit(p:Submit,db:Session=Depends(get_db),u:User=Depends(current_user)):
     for raw in p.urls:
         url = validate_url(raw, resolve=False)
         host = __import__("urllib.parse", fromlist=["urlparse"]).urlparse(url).hostname
-        if (host or "").lower() == "fb.watch":
+        path = __import__("urllib.parse", fromlist=["urlparse"]).urlparse(url).path.lower().rstrip("/")
+        if (host or "").lower() == "fb.watch" or path.startswith("/share/v/"):
             url = resolve_fb_watch_video_url(url, s.ytdlp_egress_proxy, s.dns_timeout_seconds + 5)
             host = __import__("urllib.parse", fromlist=["urlparse"]).urlparse(url).hostname
         try:
