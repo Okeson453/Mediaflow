@@ -114,6 +114,17 @@ def plan_segments(duration, target_minutes=20, min_minutes=20, max_minutes=25):
         raise RuntimeError("Segment planner exceeded maximum segment duration")
     return out
 
+def plan_segments_by_count(duration, parts):
+    """Split the complete source timeline into the requested number of balanced parts."""
+    if duration <= 0:
+        raise ValueError("Video duration must be positive")
+    count = int(parts)
+    if count < 1 or count > 50:
+        raise ValueError("Part count must be between 1 and 50")
+    if count > duration:
+        raise ValueError("Part count cannot exceed the source duration in seconds")
+    return [(duration * index / count, duration * (index + 1) / count) for index in range(count)]
+
 def ensure_disk_space(path, required_bytes):
     s=get_settings()
     usage=shutil.disk_usage(Path(path))

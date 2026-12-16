@@ -4,6 +4,8 @@
 - Validated user and job path components before filesystem creation; legacy direct downloader callers retain the previous layout when no user ID is supplied.
 - Added regression coverage confirming downloaded media is placed inside the authenticated user/job namespace.
 - Added Railway-managed `ALLOWED_USER_EMAILS` provisioning with a shared login password; each approved email receives a separate user record and user ID.
+- Added a per-video frontend selector for 1–20 exact parts, persisted the choice, and added migration `0010_clip_parts`; legacy jobs continue using duration-based planning.
+- Enforced a six-hour cadence between automatically queued parts, including legacy queued jobs; the dashboard now displays the cadence as read-only.
 
 ## 1.2.5
 

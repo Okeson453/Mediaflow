@@ -7,7 +7,8 @@ class Submit(BaseModel):
     visibility:Literal["public","unlisted","private"]="public"
     clipping_enabled:bool=True
     target_minutes:int=Field(default=20,ge=20,le=25)
-    publish_interval_minutes:int=Field(default=30,ge=0,le=10080)
+    parts:int|None=Field(default=None,ge=1,le=50)
+    publish_interval_minutes:int=Field(default=360,ge=360,le=360)
 class Metadata(BaseModel):
     title:str=Field(min_length=1,max_length=100)
     description:str=Field(max_length=5000)
@@ -21,7 +22,7 @@ class JobOut(BaseModel):
     title:str|None=None;description:str|None=None;duration:int|None=None
     width:int|None=None;height:int|None=None;file_size:int|None=None
     drive_verified:bool;youtube_url:str|None=None;visibility:str;error:str|None=None;created_at:datetime
-    clipping_enabled:bool=True;clip_target_minutes:int=20;publish_interval_minutes:int=30;archived:bool=False
+    clipping_enabled:bool=True;clip_target_minutes:int=20;clip_parts:int|None=None;publish_interval_minutes:int=30;archived:bool=False
 
 class SegmentOut(BaseModel):
     id:str
@@ -63,6 +64,7 @@ class SegmentSchedule(BaseModel):
 class ClippingConfig(BaseModel):
     enabled:bool
     target_minutes:int=Field(default=20,ge=20,le=25)
+    parts:int|None=Field(default=None,ge=1,le=50)
 
 class UnconfirmedResolution(BaseModel):
     youtube_video_id:str|None=Field(default=None,pattern=r"^[A-Za-z0-9_-]{11}$")

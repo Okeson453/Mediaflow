@@ -94,7 +94,7 @@ def test_worker_locks_renew_and_expire_for_fast_redelivery_recovery():
 def test_publish_interval_is_measured_from_previous_successful_publish():
     tasks = (ROOT / "app" / "tasks.py").read_text()
     assert "previous_publish" in tasks
-    assert "earliest_allowed = previous_publish + timedelta(minutes=job.publish_interval_minutes)" in tasks
+    assert "earliest_allowed = previous_publish + timedelta(minutes=FORCED_PUBLISH_INTERVAL_MINUTES)" in tasks
 
 
 def test_login_has_shared_redis_rate_limit_and_health_checks_dependencies():

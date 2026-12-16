@@ -1,6 +1,6 @@
 # MediaFlow Automation
 
-Release 1.2.6 namespaces new worker media under `MEDIA_ROOT/users/{user_id}/jobs/{job_id}`. Database records, OAuth credentials, logs, publishing state, and filesystem working directories are owner-scoped; PostgreSQL, Redis, worker capacity, and provider quotas remain shared infrastructure. Existing jobs with legacy paths remain recoverable.
+Release 1.2.6 namespaces new worker media under `MEDIA_ROOT/users/{user_id}/jobs/{job_id}`. Database records, OAuth credentials, logs, publishing state, and filesystem working directories are owner-scoped; PostgreSQL, Redis, worker capacity, and provider quotas remain shared infrastructure. Existing jobs with legacy paths remain recoverable. Each new video can be divided into 1–20 balanced parts from the dashboard; existing jobs without a saved part count retain the legacy 20–25 minute planner. Automatic queued parts are enforced at a six-hour cadence.
 
 For a controlled Railway deployment, set `ALLOWED_USER_EMAILS` to a comma-separated list of approved email addresses and set `SHARED_LOGIN_PASSWORD` to a long random password. On startup, each listed email is provisioned as a separate user account; users log in with their own email and the shared password. Email matching is case-insensitive. This mode is convenient for a trusted team but weaker than unique passwords or invitation-based registration because one leaked password affects every allowlisted account.
 
@@ -62,7 +62,7 @@ The Compose worker runs two Celery consumers in one container sharing `/data/med
 | `WHISPER_DEVICE` | `cpu` | Transcription device |
 | `WHISPER_COMPUTE_TYPE` | `int8` | CPU-friendly quantization |
 | `WHISPER_CACHE_DIR` | `/data/media/models` | Persistent local model cache |
-| `PUBLISH_INTERVAL_MINUTES` | `30` | Default interval between automatic parts |
+| `PUBLISH_INTERVAL_MINUTES` | `360` | Enforced interval between automatic parts (six hours) |
 | `ORIGINAL_RETENTION_HOURS` | `24` | Retention after all segment workflows finish |
 | `CELERY_VISIBILITY_TIMEOUT_SECONDS` | `43200` | Redis visibility timeout; task hard limits must remain lower |
 | `MEDIA_TASK_SOFT_LIMIT_SECONDS` / `MEDIA_TASK_HARD_LIMIT_SECONDS` | `21600` / `22200` | Media task execution limits |

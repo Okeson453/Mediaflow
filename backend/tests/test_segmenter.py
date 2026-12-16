@@ -1,5 +1,5 @@
 import pytest
-from app.services.segmenter import plan_segments
+from app.services.segmenter import plan_segments, plan_segments_by_count
 
 @pytest.mark.parametrize("duration", [25*60+1, 26*60, 40*60, 41*60, 51*60, 145*60, 5*60*60+17*60])
 def test_segment_plan_covers_source_without_gaps(duration):
@@ -19,6 +19,15 @@ def test_segment_plan_uses_default_target_when_possible():
 def test_invalid_duration_rejected():
     with pytest.raises(ValueError):
         plan_segments(0)
+
+
+def test_exact_part_count_is_balanced_and_covers_source():
+    plan = plan_segments_by_count(1000, 4)
+    assert len(plan) == 4
+    assert plan[0][0] == 0
+    assert plan[-1][1] == 1000
+    assert all(abs(plan[i][1] - plan[i + 1][0]) < 1e-6 for i in range(3))
+    assert all(abs((end - start) - 250) < 1e-6 for start, end in plan)
 
 
 def test_two_hours_twenty_five_minutes_produces_six_twenty_minute_parts_and_one_twenty_five():

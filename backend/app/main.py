@@ -157,7 +157,7 @@ def submit(p:Submit,db:Session=Depends(get_db),u:User=Depends(current_user)):
         if not j:
             if existing_active + new_count >= s.active_jobs_per_user:
                 raise HTTPException(429, f"Active job limit reached ({s.active_jobs_per_user} per user). Wait for existing jobs to finish.")
-            j=VideoJob(user_id=u.id,source_url=url,submitted_source_url=submitted_url,source_key=key,publishing_mode=p.publishing_mode,visibility=p.visibility,clipping_enabled=p.clipping_enabled,clip_target_minutes=p.target_minutes,publish_interval_minutes=p.publish_interval_minutes);db.add(j);db.flush();new_count += 1
+            j=VideoJob(user_id=u.id,source_url=url,submitted_source_url=submitted_url,source_key=key,publishing_mode=p.publishing_mode,visibility=p.visibility,clipping_enabled=p.clipping_enabled,clip_target_minutes=p.target_minutes,clip_parts=p.parts,publish_interval_minutes=360);db.add(j);db.flush();new_count += 1
         if j.id not in queued_ids:
             result.append(j)
             queued_ids.add(j.id)
@@ -177,6 +177,7 @@ def update_clipping(jid:str,p:ClippingConfig,db:Session=Depends(get_db),u:User=D
         raise HTTPException(409,"Clipping can only be changed before processing starts")
     job.clipping_enabled=p.enabled
     job.clip_target_minutes=p.target_minutes
+    job.clip_parts=p.parts
     if p.enabled:
         job.status=Status.queued;job.error=None;db.commit();process_job.delay(job.id)
     else:

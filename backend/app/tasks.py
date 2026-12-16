@@ -12,7 +12,7 @@ from .services.downloader import download
 from .services.deepseek import generate_segment
 from .services.crypto import decrypt, encrypt
 from .services.google import drive_get_or_create_folder, drive_upload_file, youtube_upload, youtube_processing_status, youtube_set_thumbnail
-from .services.segmenter import probe, plan_segments, segment_one, checksum, create_thumbnail, extract_preview_frames
+from .services.segmenter import probe, plan_segments, plan_segments_by_count, segment_one, checksum, create_thumbnail, extract_preview_frames
 from .services.transcription import transcribe_source, transcript_for_range
 from .config import get_settings
 from .youtube_quota import youtube_quota_window
@@ -29,6 +29,8 @@ from threading import Event, Thread
 
 
 from .progress import ProgressCommitThrottle
+
+FORCED_PUBLISH_INTERVAL_MINUTES = 360
 
 def _leased_execution_lock(task, key, fn, *args):
     """A renewable Redis lease that expires quickly after a worker is killed."""
@@ -268,8 +270,10 @@ def process_job(self, job_id):
             for key, value in data.items(): setattr(job, key, value)
             db.commit()
         original = probe(job.media_path)
-        plan = plan_segments(original["duration"], job.clip_target_minutes,
-                             settings.clip_min_minutes, settings.clip_max_minutes)
+        plan = (plan_segments_by_count(original["duration"], job.clip_parts)
+                if job.clip_parts else
+                plan_segments(original["duration"], job.clip_target_minutes,
+                              settings.clip_min_minutes, settings.clip_max_minutes))
         existing = db.scalars(select(VideoSegment).where(VideoSegment.job_id == job.id).order_by(VideoSegment.segment_number)).all()
         if not existing:
             for number, (start, end) in enumerate(plan, 1):
@@ -840,7 +844,8 @@ def approve_job(job_id, user_id):
         base = datetime.now(timezone.utc)
         for index, segment in enumerate(segments):
             segment.processing_status = "scheduled"
-            segment.scheduled_at = base + timedelta(minutes=index * job.publish_interval_minutes)
+            job.publish_interval_minutes = FORCED_PUBLISH_INTERVAL_MINUTES
+            segment.scheduled_at = base + timedelta(minutes=index * FORCED_PUBLISH_INTERVAL_MINUTES)
         job.status = Status.scheduled
         db.commit()
         update_job_publication_state(db, job)
@@ -871,6 +876,10 @@ def dispatch_scheduled():
             job = db.get(VideoJob, segment.job_id)
             if not job:
                 continue
+            # Enforce the six-hour queue cadence for legacy and newly-created jobs.
+            if job.publish_interval_minutes != FORCED_PUBLISH_INTERVAL_MINUTES:
+                job.publish_interval_minutes = FORCED_PUBLISH_INTERVAL_MINUTES
+                db.commit()
             pause = publish_pause_status(job.user_id)
             if pause["paused"]:
                 continue
@@ -879,8 +888,8 @@ def dispatch_scheduled():
                 VideoSegment.segment_number < segment.segment_number,
                 VideoSegment.processing_status == "published"
             ).order_by(VideoSegment.segment_number.desc()).limit(1))
-            if previous_publish and job and job.publish_interval_minutes > 0:
-                earliest_allowed = previous_publish + timedelta(minutes=job.publish_interval_minutes)
+            if previous_publish:
+                earliest_allowed = previous_publish + timedelta(minutes=FORCED_PUBLISH_INTERVAL_MINUTES)
                 if segment.scheduled_at is None or segment.scheduled_at < earliest_allowed:
                     segment.scheduled_at = earliest_allowed
                     db.commit()
