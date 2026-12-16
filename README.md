@@ -2,6 +2,8 @@
 
 Release 1.2.6 namespaces new worker media under `MEDIA_ROOT/users/{user_id}/jobs/{job_id}`. Database records, OAuth credentials, logs, publishing state, and filesystem working directories are owner-scoped; PostgreSQL, Redis, worker capacity, and provider quotas remain shared infrastructure. Existing jobs with legacy paths remain recoverable.
 
+For a controlled Railway deployment, set `ALLOWED_USER_EMAILS` to a comma-separated list of approved email addresses and set `SHARED_LOGIN_PASSWORD` to a long random password. On startup, each listed email is provisioned as a separate user account; users log in with their own email and the shared password. Email matching is case-insensitive. This mode is convenient for a trusted team but weaker than unique passwords or invitation-based registration because one leaked password affects every allowlisted account.
+
 Facebook video URL → authorized download → FFmpeg segmentation → Google Drive clip archive → transcript-grounded DeepSeek metadata → per-clip review/scheduling → independent YouTube uploads.
 
 Use only media you own or are authorized to download and republish. The application does not bypass DRM, access controls, or platform restrictions.

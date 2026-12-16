@@ -38,11 +38,24 @@ async def lifespan(app: FastAPI):
     # Schema lifecycle is managed by Alembic before the API starts.
     Path(s.media_root).mkdir(parents=True,exist_ok=True)
     with SessionLocal() as db:
-        if s.bootstrap_admin_password and not db.scalar(select(User).where(User.email==s.bootstrap_admin_email)):
-            db.add(User(email=s.bootstrap_admin_email,password_hash=hash_password(s.bootstrap_admin_password)));db.commit()
+        accounts = []
+        if s.bootstrap_admin_password:
+            accounts.append((s.bootstrap_admin_email, s.bootstrap_admin_password))
+        if s.allowed_user_emails:
+            accounts.extend((email.strip(), s.shared_login_password) for email in s.allowed_user_emails.split(",") if email.strip())
+        changed = False
+        for email, password in accounts:
+            normalized_email = email.strip().lower()
+            if not normalized_email or not password:
+                continue
+            if not db.scalar(select(User).where(User.email == normalized_email)):
+                db.add(User(email=normalized_email, password_hash=hash_password(password)))
+                changed = True
+        if changed:
+            db.commit()
     yield
 
-app=FastAPI(title="MediaFlow Automation",version="1.2.5",lifespan=lifespan)
+app=FastAPI(title="MediaFlow Automation",version="1.2.6",lifespan=lifespan)
 
 @app.middleware("http")
 async def apply_named_edge_client_ip(request: Request, call_next):
@@ -99,7 +112,8 @@ def login(request:Request,form:OAuth2PasswordRequestForm=Depends(),db:Session=De
     except RedisError:
         raise HTTPException(503,"Authentication rate limiter is unavailable")
     finally: redis.close()
-    u=db.scalar(select(User).where(User.email==form.username))
+    normalized_email = form.username.strip().lower()
+    u=db.scalar(select(User).where(User.email==normalized_email))
     if not u or not verify_password(form.password,u.password_hash): raise HTTPException(401,"Invalid login")
     # Successful authentication clears accumulated failed-attempt budget.
     try:

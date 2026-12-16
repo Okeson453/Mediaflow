@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     events_poll_seconds:int=10
     bootstrap_admin_email:str="admin@example.com"
     bootstrap_admin_password:str|None=None
+    allowed_user_emails:str|None=None
+    shared_login_password:str|None=None
     database_url:str="postgresql+psycopg://mediaflow:mediaflow@db:5432/mediaflow"
     redis_url:str="redis://redis:6379/0"
     media_root:str="/data/media"
@@ -103,6 +105,10 @@ class Settings(BaseSettings):
                 raise ValueError("TOKEN_ENCRYPTION_KEY is required in production for OAuth token storage")
             if not self.google_redirect_uri.startswith("https://"):
                 raise ValueError("GOOGLE_REDIRECT_URI must use HTTPS in production")
+        if self.allowed_user_emails and not self.shared_login_password:
+            raise ValueError("SHARED_LOGIN_PASSWORD is required when ALLOWED_USER_EMAILS is configured")
+        if self.shared_login_password and len(self.shared_login_password) < 12:
+            raise ValueError("SHARED_LOGIN_PASSWORD must be at least 12 characters")
         return self
 
 @lru_cache

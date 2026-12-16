@@ -3,6 +3,7 @@
 - Namespaced newly downloaded worker media under `MEDIA_ROOT/users/{user_id}/jobs/{job_id}` so accounts do not share physical working directories.
 - Validated user and job path components before filesystem creation; legacy direct downloader callers retain the previous layout when no user ID is supplied.
 - Added regression coverage confirming downloaded media is placed inside the authenticated user/job namespace.
+- Added Railway-managed `ALLOWED_USER_EMAILS` provisioning with a shared login password; each approved email receives a separate user record and user ID.
 
 ## 1.2.5
 
