@@ -1,0 +1,449 @@
+from pathlib import Path
+from datetime import datetime,timezone
+from contextlib import asynccontextmanager
+from fastapi import FastAPI,Depends,HTTPException,Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy.orm import Session
+from sqlalchemy import select,func, text
+from .config import get_settings
+from .db import get_db,SessionLocal
+from .models import User,VideoJob,VideoSegment,JobLog,Status,AppSetting,OAuthState,OAuthConnection
+from .schemas import Submit,JobOut,SegmentOut,SegmentMetadata,SegmentSchedule,ClippingConfig,UnconfirmedResolution
+from .youtube_metadata import normalize_youtube_metadata
+from .security import hash_password,verify_password,token_for,current_user
+from .services.urls import validate_url,url_hash,resolve_host_bounded,resolve_fb_watch_video_url
+from .celery_app import celery
+from .tasks import process_job,approve_job,dispatch_scheduled,verify_segment_processing_task,update_job_publication_state
+from datetime import timedelta
+import json, time
+from concurrent.futures import ThreadPoolExecutor
+from redis import Redis
+from redis.exceptions import RedisError
+from fastapi.responses import Response
+from .observability import configure_json_logging, metrics_payload, install_job_transition_metrics
+configure_json_logging()
+install_job_transition_metrics()
+s=get_settings()
+# Bound DNS work globally: timed-out getaddrinfo calls cannot always be cancelled,
+# so a shared fixed-size pool prevents unbounded thread creation under load.
+_DNS_EXECUTOR = ThreadPoolExecutor(max_workers=8, thread_name_prefix="mediaflow-dns")
+
+def _resolve_host_bounded(host: str):
+    return resolve_host_bounded(host, s.dns_timeout_seconds, _DNS_EXECUTOR)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Schema lifecycle is managed by Alembic before the API starts.
+    Path(s.media_root).mkdir(parents=True,exist_ok=True)
+    with SessionLocal() as db:
+        if s.bootstrap_admin_password and not db.scalar(select(User).where(User.email==s.bootstrap_admin_email)):
+            db.add(User(email=s.bootstrap_admin_email,password_hash=hash_password(s.bootstrap_admin_password)));db.commit()
+    yield
+
+app=FastAPI(title="MediaFlow Automation",version="1.2.5",lifespan=lifespan)
+
+@app.middleware("http")
+async def apply_named_edge_client_ip(request: Request, call_next):
+    # Trust only the configured edge header (Railway: X-Real-IP), not arbitrary
+    # X-Forwarded-For chains. The edge must overwrite this header on ingress.
+    import ipaddress
+    header_name = s.client_ip_header.lower().encode("latin-1")
+    raw = next((value.decode("latin-1").strip() for key, value in request.scope.get("headers", []) if key.lower() == header_name), "")
+    if raw:
+        try:
+            client_ip = str(ipaddress.ip_address(raw))
+            peer = request.scope.get("client") or ("unknown", 0)
+            request.scope["client"] = (client_ip, peer[1])
+        except ValueError:
+            pass
+    return await call_next(request)
+
+def google_oauth_scopes():
+    drive_scope = ("https://www.googleapis.com/auth/drive" if s.google_drive_full_access
+                   else "https://www.googleapis.com/auth/drive.file")
+    return [drive_scope, "https://www.googleapis.com/auth/youtube.upload",
+            "https://www.googleapis.com/auth/youtube.readonly"]
+app.add_middleware(CORSMiddleware,allow_origins=[s.frontend_origin],allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
+@app.get("/metrics", include_in_schema=False)
+def metrics(request:Request):
+    import hmac
+    expected = s.prometheus_metrics_token
+    supplied = request.headers.get("authorization", "")
+    if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
+        raise HTTPException(404, "Not found")
+    body, content_type = metrics_payload()
+    return Response(content=body, media_type=content_type)
+
+@app.get("/health")
+def health(db:Session=Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        client=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
+        try: client.ping()
+        finally: client.close()
+    except Exception:
+        raise HTTPException(503,"A required dependency is unavailable")
+    return {"status":"ok","database":"ok","redis":"ok"}
+@app.post("/api/auth/login")
+def login(request:Request,form:OAuth2PasswordRequestForm=Depends(),db:Session=Depends(get_db)):
+    client_ip=request.client.host if request.client else "unknown"
+    key="mediaflow:login:"+__import__("hashlib").sha256(f"{client_ip}:{form.username.lower()}".encode()).hexdigest()
+    redis=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
+    try:
+        attempts=redis.incr(key)
+        if attempts==1: redis.expire(key,s.login_rate_limit_window_seconds)
+        if attempts>s.login_rate_limit_attempts:
+            raise HTTPException(429,"Too many login attempts. Try again later.",headers={"Retry-After":str(s.login_rate_limit_window_seconds)})
+    except RedisError:
+        raise HTTPException(503,"Authentication rate limiter is unavailable")
+    finally: redis.close()
+    u=db.scalar(select(User).where(User.email==form.username))
+    if not u or not verify_password(form.password,u.password_hash): raise HTTPException(401,"Invalid login")
+    # Successful authentication clears accumulated failed-attempt budget.
+    try:
+        redis=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
+        redis.delete(key)
+        redis.close()
+    except RedisError:
+        pass
+    return {"access_token":token_for(u.id),"token_type":"bearer"}
+@app.get("/api/auth/me")
+def me(u:User=Depends(current_user)): return {"id":u.id,"email":u.email}
+@app.post("/api/videos",response_model=list[JobOut])
+def submit(p:Submit,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    active_statuses = [Status.queued, Status.downloading, Status.drive_uploading, Status.metadata,
+                       Status.awaiting_approval, Status.scheduled, Status.youtube_uploading, Status.paused]
+    # Validate URL shape and resolve DNS before acquiring the per-user row lock.
+    validated = []
+    for raw in p.urls:
+        url = validate_url(raw, resolve=False)
+        host = __import__("urllib.parse", fromlist=["urlparse"]).urlparse(url).hostname
+        if (host or "").lower() == "fb.watch":
+            url = resolve_fb_watch_video_url(url, s.ytdlp_egress_proxy, s.dns_timeout_seconds + 5)
+            host = __import__("urllib.parse", fromlist=["urlparse"]).urlparse(url).hostname
+        try:
+            _resolve_host_bounded(host)
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(422, "Unable to resolve source") from exc
+        validated.append((url, raw.strip()))
+    # Serialize only the short database section; no DNS/network waits under lock.
+    db.scalar(select(User).where(User.id == u.id).with_for_update())
+    existing_active = db.scalar(select(func.count()).select_from(VideoJob).where(
+        VideoJob.user_id == u.id, VideoJob.status.in_(active_statuses))) or 0
+    result=[]
+    queued_ids=set()
+    new_count=0
+    for url, submitted_url in validated:
+        key=url_hash(url)
+        j=db.scalar(select(VideoJob).where(VideoJob.user_id==u.id,VideoJob.source_key==key,VideoJob.status.notin_([Status.failed,Status.cancelled])))
+        if not j:
+            if existing_active + new_count >= s.active_jobs_per_user:
+                raise HTTPException(429, f"Active job limit reached ({s.active_jobs_per_user} per user). Wait for existing jobs to finish.")
+            j=VideoJob(user_id=u.id,source_url=url,submitted_source_url=submitted_url,source_key=key,publishing_mode=p.publishing_mode,visibility=p.visibility,clipping_enabled=p.clipping_enabled,clip_target_minutes=p.target_minutes,publish_interval_minutes=p.publish_interval_minutes);db.add(j);db.flush();new_count += 1
+        if j.id not in queued_ids:
+            result.append(j)
+            queued_ids.add(j.id)
+    db.commit()
+    for j in result:
+        if j.status==Status.queued: process_job.delay(j.id)
+    return result
+@app.get("/api/videos",response_model=list[JobOut])
+def videos(db:Session=Depends(get_db),u:User=Depends(current_user)):
+    return db.scalars(select(VideoJob).where(VideoJob.user_id==u.id).order_by(VideoJob.created_at.desc()).limit(250)).all()
+
+@app.patch("/api/videos/{jid}/clipping",response_model=JobOut)
+def update_clipping(jid:str,p:ClippingConfig,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    job=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not job: raise HTTPException(404,"Not found")
+    if job.status not in {Status.queued,Status.paused}:
+        raise HTTPException(409,"Clipping can only be changed before processing starts")
+    job.clipping_enabled=p.enabled
+    job.clip_target_minutes=p.target_minutes
+    if p.enabled:
+        job.status=Status.queued;job.error=None;db.commit();process_job.delay(job.id)
+    else:
+        job.status=Status.paused;job.stage="clipping_disabled";job.progress=0;db.commit()
+    db.refresh(job)
+    return job
+@app.post("/api/videos/{jid}/approve")
+def approve(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    j=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not j or j.status!=Status.awaiting_approval: raise HTTPException(409,"Not awaiting approval")
+    approve_job.delay(j.id,u.id);return {"queued":True}
+@app.post("/api/videos/{jid}/reject")
+def reject(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    j=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not j: raise HTTPException(404,"Not found")
+    if j.status != Status.awaiting_approval:
+        raise HTTPException(409,"A job can only be rejected from the manual review state; reject individual segments otherwise")
+    active_segment = db.scalar(select(VideoSegment.id).where(
+        VideoSegment.job_id == jid, VideoSegment.processing_status != "awaiting_approval").limit(1))
+    if active_segment:
+        raise HTTPException(409,"At least one segment has already left manual review; reject remaining segments individually")
+    published=db.scalar(select(VideoSegment.id).where(VideoSegment.job_id==jid,VideoSegment.youtube_video_id.is_not(None)).limit(1))
+    if j.youtube_video_id or published: raise HTTPException(409,"One or more segments are already published; the entire job cannot be rejected")
+    for segment in db.scalars(select(VideoSegment).where(VideoSegment.job_id==jid)).all():
+        if segment.processing_status!="published":
+            segment.processing_status="rejected"
+            segment.progress=100
+    j.error="Rejected by user";db.commit();update_job_publication_state(db,j);return {"status":"rejected"}
+@app.post("/api/videos/{jid}/retry")
+def retry(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    j=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not j or j.status!=Status.failed: raise HTTPException(409,"Only failed jobs can be retried")
+    segment_level_state = db.scalar(select(VideoSegment.id).where(
+        VideoSegment.job_id == jid,
+        VideoSegment.processing_status.in_(["upload_retry", "thumbnail_retry", "youtube_processing", "youtube_uploading", "processing_failed"])
+    ).limit(1))
+    if segment_level_state:
+        raise HTTPException(409,"A segment has its own upload or YouTube-processing state; retry or reject that segment instead of restarting the job")
+    j.status=Status.queued;j.error=None;db.commit();process_job.delay(j.id);return {"queued":True}
+@app.get("/api/events")
+async def event_stream(request:Request,u:User=Depends(current_user)):
+    """Poll bounded user state with a per-user Redis-backed connection cap."""
+    import asyncio, uuid
+    connection_id = str(uuid.uuid4())
+    connection_key = f"mediaflow:sse:{u.id}"
+    lease_ttl = max(120, 3 * s.events_poll_seconds)
+    redis = Redis.from_url(s.redis_url, socket_connect_timeout=2, socket_timeout=2)
+    try:
+        acquire_script = """
+        redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', ARGV[1])
+        redis.call('ZADD', KEYS[1], ARGV[2], ARGV[3])
+        local count = redis.call('ZCARD', KEYS[1])
+        if count > tonumber(ARGV[4]) then
+          redis.call('ZREM', KEYS[1], ARGV[3])
+          return 0
+        end
+        redis.call('EXPIRE', KEYS[1], ARGV[5])
+        return 1
+        """
+        now = int(time.time())
+        allowed = redis.eval(acquire_script, 1, connection_key, now, now + lease_ttl, connection_id, s.sse_connections_per_user, lease_ttl)
+        if not allowed:
+            raise HTTPException(429, "Too many event-stream connections for this user")
+    except RedisError:
+        raise HTTPException(503, "Event-stream connection limiter is unavailable")
+    finally:
+        redis.close()
+
+    async def generate():
+        previous = None
+        try:
+            while not await request.is_disconnected():
+                lease = Redis.from_url(s.redis_url, socket_connect_timeout=2, socket_timeout=2)
+                try:
+                    now = int(time.time())
+                    lease.zremrangebyscore(connection_key, "-inf", now)
+                    lease.zadd(connection_key, {connection_id: now + lease_ttl})
+                    lease.expire(connection_key, lease_ttl)
+                finally:
+                    lease.close()
+                with SessionLocal() as db:
+                    jobs = db.scalars(select(VideoJob).where(VideoJob.user_id == u.id).order_by(VideoJob.created_at.desc()).limit(250)).all()
+                    ids = [job.id for job in jobs]
+                    segments = db.scalars(select(VideoSegment).where(VideoSegment.job_id.in_(ids)).order_by(VideoSegment.job_id, VideoSegment.segment_number)).all() if ids else []
+                    grouped = {}
+                    for seg in segments:
+                        grouped.setdefault(seg.job_id, []).append({"id": seg.id, "status": seg.processing_status, "youtube_url": seg.youtube_url})
+                    payload = [{"id": j.id, "status": j.status.value, "progress": j.progress, "stage": j.stage,
+                                "error": j.error, "archived": j.archived, "youtube_url": j.youtube_url,
+                                "segments": grouped.get(j.id, [])} for j in jobs]
+                signature = json.dumps(payload, sort_keys=True, default=str)
+                if signature != previous:
+                    yield "event: update\ndata: " + signature + "\n\n"
+                    previous = signature
+                yield ": keep-alive\n\n"
+                await asyncio.sleep(s.events_poll_seconds)
+        finally:
+            cleanup = Redis.from_url(s.redis_url, socket_connect_timeout=2, socket_timeout=2)
+            try:
+                cleanup.zrem(connection_key, connection_id)
+                cleanup.zremrangebyscore(connection_key, "-inf", int(time.time()))
+                if cleanup.zcard(connection_key) == 0:
+                    cleanup.delete(connection_key)
+            finally:
+                cleanup.close()
+    return StreamingResponse(generate(), media_type="text/event-stream",
+        headers={"Cache-Control":"no-cache", "X-Accel-Buffering":"no", "Connection":"keep-alive"})
+
+
+@app.get("/api/stats")
+def stats(db:Session=Depends(get_db),u:User=Depends(current_user)):
+    rows=db.execute(select(VideoJob.status,func.count()).where(VideoJob.user_id==u.id).group_by(VideoJob.status)).all()
+    counts={x.value:n for x,n in rows};return {"total":sum(counts.values()),"counts":counts}
+@app.get("/api/videos/{jid}/logs")
+def logs(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    j=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not j: raise HTTPException(404,"Not found")
+    return db.scalars(select(JobLog).where(JobLog.job_id==jid).order_by(JobLog.created_at)).all()
+
+@app.get("/api/integrations/google/connect")
+def google_connect(db:Session=Depends(get_db),u:User=Depends(current_user)):
+    from google_auth_oauthlib.flow import Flow
+    if not s.google_client_id or not s.google_client_secret:
+        raise HTTPException(503,"Google OAuth credentials are not configured")
+    config={"web":{"client_id":s.google_client_id,"client_secret":s.google_client_secret,
+      "auth_uri":"https://accounts.google.com/o/oauth2/auth",
+      "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":[s.google_redirect_uri]}}
+    flow=Flow.from_client_config(config,scopes=google_oauth_scopes())
+    flow.redirect_uri=s.google_redirect_uri
+    url,state=flow.authorization_url(access_type="offline",include_granted_scopes="true",prompt="consent")
+    db.add(OAuthState(state=state,user_id=u.id,expires_at=datetime.now(timezone.utc)+timedelta(minutes=10)))
+    db.commit()
+    return {"authorization_url":url}
+
+@app.get("/api/integrations/google/status")
+def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
+    from .publish_pause import publish_pause_status
+    connected = db.scalar(select(OAuthConnection.id).where(OAuthConnection.user_id==u.id,OAuthConnection.provider=="google")) is not None
+    pause = publish_pause_status(u.id)
+    return {"connected":connected,"reconnect_required":bool(pause["reconnect_required"]),"publishing_paused":bool(pause["paused"]),"pause_reason":pause["reason"],"retry_after_seconds":pause["retry_after_seconds"]}
+
+@app.get("/api/integrations/google/callback")
+def google_callback(code:str,state:str,db:Session=Depends(get_db)):
+    from google_auth_oauthlib.flow import Flow
+    from .services.crypto import encrypt
+    record=db.get(OAuthState,state)
+    if not record or record.expires_at < datetime.now(timezone.utc):
+        if record: db.delete(record);db.commit()
+        raise HTTPException(400,"OAuth state is invalid or expired; reconnect your Google account")
+    if not s.google_client_id or not s.google_client_secret:
+        raise HTTPException(503,"Google OAuth credentials are not configured")
+    config={"web":{"client_id":s.google_client_id,"client_secret":s.google_client_secret,
+      "auth_uri":"https://accounts.google.com/o/oauth2/auth",
+      "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":[s.google_redirect_uri]}}
+    flow=Flow.from_client_config(config,scopes=google_oauth_scopes(),state=state)
+    flow.redirect_uri=s.google_redirect_uri
+    flow.fetch_token(code=code)
+    credentials=flow.credentials
+    token_json=credentials.to_json()
+    conn=db.scalar(select(OAuthConnection).where(
+      OAuthConnection.user_id==record.user_id,OAuthConnection.provider=="google"))
+    if conn: conn.encrypted_token=encrypt(token_json)
+    else: db.add(OAuthConnection(user_id=record.user_id,provider="google",encrypted_token=encrypt(token_json)))
+    db.delete(record);db.commit()
+    from .publish_pause import clear_reconnect_required
+    clear_reconnect_required(record.user_id)
+    paused_jobs=db.scalars(select(VideoJob).where(VideoJob.user_id==record.user_id,VideoJob.status==Status.paused,VideoJob.stage=="google_reconnect")).all()
+    for job in paused_jobs:
+        process_job.delay(job.id)
+    dispatch_scheduled.delay()
+    return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=connected", status_code=303)
+
+
+@app.get("/api/videos/{jid}/segments",response_model=list[SegmentOut])
+def segments(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    job=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not job: raise HTTPException(404,"Not found")
+    return db.scalars(select(VideoSegment).where(VideoSegment.job_id==jid).order_by(VideoSegment.segment_number)).all()
+
+@app.post("/api/videos/{jid}/segments/{sid}/resolve-unconfirmed")
+def resolve_unconfirmed_upload(jid:str,sid:str,p:UnconfirmedResolution,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    segment=db.scalar(select(VideoSegment).where(VideoSegment.id==sid,VideoSegment.job_id==jid))
+    if not segment or not db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id)):
+        raise HTTPException(404,"Segment not found")
+    if segment.processing_status!="publish-unconfirmed" or not segment.upload_unconfirmed:
+        raise HTTPException(409,"Segment is not awaiting upload confirmation")
+    if p.youtube_video_id:
+        segment.youtube_video_id=p.youtube_video_id
+        segment.youtube_url="https://www.youtube.com/watch?v="+p.youtube_video_id
+        segment.youtube_resumable_uri=None; segment.youtube_resumable_progress=0
+        segment.upload_unconfirmed=False; segment.processing_status="youtube_processing"
+        db.commit()
+        verify_segment_processing_task.delay(segment.id)
+        return {"status":"verification_queued"}
+    if not p.confirmed_absent:
+        raise HTTPException(422,"Provide the existing YouTube video ID, or confirm that you checked YouTube Studio and no upload exists")
+    segment.upload_unconfirmed=False; segment.youtube_resumable_uri=None; segment.youtube_resumable_progress=0
+    segment.processing_status="scheduled"; segment.scheduled_at=datetime.now(timezone.utc)
+    db.commit()
+    dispatch_scheduled.delay()
+    return {"status":"retry_queued"}
+
+@app.post("/api/videos/{jid}/segments/{sid}/approve")
+def approve_one_segment(jid:str,sid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    from .tasks import approve_segment
+    segment=db.scalar(select(VideoSegment).where(VideoSegment.id==sid,VideoSegment.job_id==jid))
+    if not segment or not db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id)):
+        raise HTTPException(404,"Segment not found")
+    if segment.processing_status!="awaiting_approval": raise HTTPException(409,"Segment is not awaiting approval")
+    approve_segment.delay(segment.id,u.id)
+    return {"queued":True}
+
+@app.patch("/api/videos/{jid}/segments/{sid}/metadata",response_model=SegmentOut)
+def update_segment_metadata(jid:str,sid:str,p:SegmentMetadata,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    segment=db.scalar(select(VideoSegment).where(VideoSegment.id==sid,VideoSegment.job_id==jid))
+    if not segment or not db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id)):
+        raise HTTPException(404,"Segment not found")
+    if segment.processing_status not in {"awaiting_approval","scheduled"}: raise HTTPException(409,"Segment metadata is locked")
+    metadata_values = {"title": segment.title, "description": segment.description,
+        "hashtags": segment.hashtags or [], "tags": segment.tags or [],
+        "category_id": segment.category_id or "22"}
+    metadata_values.update(p.model_dump(exclude_unset=True))
+    normalized = normalize_youtube_metadata(metadata_values, segment.segment_number, segment.total_segments)
+    for key in ("title", "description", "hashtags", "tags", "category_id"):
+        setattr(segment, key, normalized[key])
+    if p.thumbnail_text is not None:
+        segment.thumbnail_text = p.thumbnail_text
+    db.commit();db.refresh(segment);return segment
+
+@app.post("/api/videos/{jid}/segments/{sid}/schedule")
+def schedule_segment(jid:str,sid:str,p:SegmentSchedule,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    segment=db.scalar(select(VideoSegment).where(VideoSegment.id==sid,VideoSegment.job_id==jid).with_for_update())
+    job=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not segment or not job:
+        raise HTTPException(404,"Segment not found")
+    if segment.processing_status!="awaiting_approval": raise HTTPException(409,"Segment is not awaiting approval")
+    if p.scheduled_at.tzinfo is None or p.scheduled_at<=datetime.now(timezone.utc): raise HTTPException(422,"Future timezone-aware datetime required")
+    segment.scheduled_at=p.scheduled_at.astimezone(timezone.utc);segment.processing_status="scheduled"
+    db.commit();update_job_publication_state(db,job);return {"status":"scheduled"}
+
+@app.post("/api/videos/{jid}/segments/{sid}/retry")
+def retry_segment(jid:str,sid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    segment=db.scalar(select(VideoSegment).where(VideoSegment.id==sid,VideoSegment.job_id==jid).with_for_update())
+    job=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
+    if not segment or not job:
+        raise HTTPException(404,"Segment not found")
+    if segment.processing_status=="thumbnail_retry" and segment.youtube_video_id:
+        verify_segment_processing_task.delay(segment.id)
+        return {"queued":True,"scope":"youtube_thumbnail"}
+    if segment.processing_status=="upload_retry":
+        if segment.youtube_video_id:
+            raise HTTPException(409,"This segment already has a YouTube video ID; use its processing verification instead of uploading again")
+        segment.processing_status="approved"
+        if segment.scheduled_at is None: segment.scheduled_at=datetime.now(timezone.utc)
+        db.commit();update_job_publication_state(db,job);dispatch_scheduled.delay()
+        return {"queued":True,"scope":"youtube_upload"}
+    if job.status==Status.failed and segment.processing_status not in {"published","rejected","processing_failed"}:
+        segment_level_state = db.scalar(select(VideoSegment.id).where(
+            VideoSegment.job_id == jid,
+            VideoSegment.processing_status.in_(["upload_retry", "thumbnail_retry", "youtube_processing", "youtube_uploading", "processing_failed"])
+        ).limit(1))
+        if segment_level_state:
+            raise HTTPException(409,"Retry or reject the segment with the active upload/processing state before retrying the processing pipeline")
+        if not job.media_path or not Path(job.media_path).is_file():
+            raise HTTPException(409,"The retained source is unavailable; this segment cannot be rebuilt")
+        segment.processing_status="planned"
+        job.status=Status.queued;job.error=None;db.commit();process_job.delay(job.id)
+        return {"queued":True,"scope":"segment_pipeline","reuses_validated_segments":True}
+    raise HTTPException(409,"This segment is not currently retryable")
+
+
+@app.post("/api/videos/{jid}/segments/{sid}/reject")
+def reject_one_segment(jid: str, sid: str, db: Session = Depends(get_db), u: User = Depends(current_user)):
+    segment = db.scalar(select(VideoSegment).where(VideoSegment.id == sid, VideoSegment.job_id == jid).with_for_update())
+    job = db.scalar(select(VideoJob).where(VideoJob.id == jid, VideoJob.user_id == u.id))
+    if not segment or not job:
+        raise HTTPException(404, "Segment not found")
+    if segment.processing_status not in {"awaiting_approval", "scheduled", "approved", "upload_retry", "thumbnail_retry", "processing_failed"}:
+        raise HTTPException(409, "This segment cannot be rejected while an upload or processing operation is active")
+    segment.processing_status = "rejected"
+    segment.progress = 100
+    db.commit()
+    update_job_publication_state(db, job)
+    return {"status": "rejected", "segment_id": segment.id}

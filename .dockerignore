@@ -1,0 +1,8 @@
+.git\n.env\n**/__pycache__\nnode_modules\ndist\n*.pyc\nsecrets
+.pytest_cache
+**/.pytest_cache
+**/.venv
+**/venv
+media
+data
+**/tests

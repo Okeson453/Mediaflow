@@ -1,0 +1,28 @@
+groups:
+  - name: mediaflow-worker
+    rules:
+      - alert: MediaFlowUploadUnconfirmed
+        expr: increase(mediaflow_alert_events_total{event="upload_unconfirmed"}[5m]) > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "A YouTube upload needs manual confirmation", description: "Inspect the segment and YouTube Studio before retrying."}
+      - alert: MediaFlowGoogleReconnectRequired
+        expr: increase(mediaflow_alert_events_total{event="google_reconnect_required"}[5m]) > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Google OAuth reconnection required"}
+      - alert: MediaFlowQuotaPaused
+        expr: increase(mediaflow_alert_events_total{event="youtube_quota_pause"}[15m]) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "YouTube quota pause has been activated"}
+      - alert: MediaFlowLeaseLossRetries
+        expr: increase(mediaflow_lease_loss_retries_total[10m]) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Worker lease loss caused a task retry"}
+      - alert: MediaFlowDriveVerificationFailures
+        expr: increase(mediaflow_drive_verification_failures_total[10m]) > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Drive archive or verification operation failed"}
