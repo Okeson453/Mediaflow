@@ -1,12 +1,14 @@
-# Railway service commands (V1.2.2)
+# Railway service commands (V1.2.9)
 
-Create three independent backend services using repository root as build context and `backend/Dockerfile.railway`:
+Create three backend services using repository root as build context and `backend/Dockerfile.railway`. The API image builds the React frontend during Docker build and serves it from the same FastAPI origin, so **do not create or deploy a separate frontend service on Railway**.
 
-- **API:** keep the Dockerfile command. It runs Alembic then Uvicorn. The application reads the named `CLIENT_IP_HEADER` (set to `X-Real-IP` on Railway) overwritten by Railway ingress; it does not trust wildcard forwarded-header chains. Set Railway's service healthcheck path to `/health` **on the API service only** (timeout 120 seconds).
+- **API:** keep the Dockerfile command. It runs Alembic then Uvicorn and serves the dashboard at `/`. Frontend API calls use same-origin `/api/*` paths. The application reads the named `CLIENT_IP_HEADER` (set to `X-Real-IP` on Railway) overwritten by Railway ingress; it does not trust wildcard forwarded-header chains. Set Railway's service healthcheck path to `/health` **on the API service only** (timeout 120 seconds).
 - **Worker:** run `/usr/local/bin/worker-entrypoint.sh`. It starts two Celery consumers in the same container: `media` queue (one worker) and `publish` queue (two workers). Both processes share the same mounted `/data/media` volume. Do not split these consumers into separate Railway services unless both can mount the exact same shared filesystem; Railway service-local volumes are not shared.
 - **Scheduler:** `celery -A app.celery_app.celery beat --loglevel=INFO`
 
 Do not configure an HTTP healthcheck for Worker or Scheduler; neither runs an HTTP server. Override the Dockerfile API command for those two services. Share PostgreSQL, Redis, encryption, OAuth and required media-volume configuration. Mount persistent storage at `/data/media` on the worker. Run exactly one Celery beat instance unless using a distributed scheduler.
+
+The API service is the only public web service. Set `FRONTEND_ORIGIN` to the API's public HTTPS URL because the dashboard and API now share that origin. Google OAuth should use the API URL's callback path: `/api/integrations/google/callback`.
 
 Set `CLIENT_IP_HEADER=X-Real-IP` on the Railway API service (leave it empty for direct/local deployments). The login limiter trusts only this configured edge header when it contains a valid IP, and otherwise falls back to the direct peer address. Verify that Railway ingress overwrites `X-Real-IP`; do not expose the API directly to untrusted clients or allow clients to set this header through an untrusted path.
 
@@ -73,7 +75,7 @@ MIN_FREE_DISK_GB=5
 
 The complete copy-ready list, including optional DeepSeek, transcription, monitoring, retention, quota, proxy, and Facebook-cookie settings, is in `deploy/railway-variables.example`. Generate secrets before pasting them. For example, generate the two application secrets with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and generate `TOKEN_ENCRYPTION_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
 
-After adding variables, redeploy the API first and confirm `/health` is healthy and Alembic completes. Then deploy Worker and Scheduler. Attach persistent storage at `/data/media` to Worker; variables alone cannot replace that volume.
+After adding variables, redeploy the API first and confirm `/health` is healthy, Alembic completes, and opening the API public URL displays the MediaFlow login page. Then deploy Worker and Scheduler. Attach persistent storage at `/data/media` to Worker; variables alone cannot replace that volume.
 
 ## Publishing recovery safeguards
 

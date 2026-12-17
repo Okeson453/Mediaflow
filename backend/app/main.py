@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI,Depends,HTTPException,Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy import select,func, text
@@ -463,3 +464,10 @@ def reject_one_segment(jid: str, sid: str, db: Session = Depends(get_db), u: Use
     db.commit()
     update_job_publication_state(db, job)
     return {"status": "rejected", "segment_id": segment.id}
+
+
+# The Railway API image also contains the production Vite build. Mount this
+# after every API route so /api/* (and /health) keep their normal precedence.
+_FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend_dist"
+if _FRONTEND_DIST.is_dir():
+    app.mount("/", StaticFiles(directory=_FRONTEND_DIST, html=True), name="frontend")

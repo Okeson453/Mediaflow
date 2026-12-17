@@ -109,7 +109,7 @@ Tests cover segmentation planning, transcript scoping/cache behavior, segment re
 
 ## Deployment and operational gates
 
-For Railway, deploy API, worker, scheduler, and frontend separately; provision PostgreSQL and Redis; and attach persistent `/data/media` storage to the worker. Set the same database and Redis URLs on all backend services. Keep one worker replica until the media pipeline is moved to shared object storage. The worker needs FFmpeg, enough CPU/RAM for the selected Whisper model, and persistent disk. See `deploy/railway-services.md`.
+For Railway, deploy the API, worker, and scheduler services; the API image builds and serves the React frontend at the same public URL, so no separate frontend service is required. Provision PostgreSQL and Redis, and attach persistent `/data/media` storage to the worker. Set the same database and Redis URLs on all backend services. Keep one worker replica until the media pipeline is moved to shared object storage. The worker needs FFmpeg, enough CPU/RAM for the selected Whisper model, and persistent disk. See `deploy/railway-services.md`.
 
 This source package cannot verify live Facebook extraction, Google OAuth consent/refresh, Drive upload, YouTube quota/processing, or public playback without the owner's provider credentials and staging accounts. Validate those flows before unattended publishing. Also configure HTTPS, database backups, secret rotation, monitoring, provider quota alerts, rate limiting, and a tested restore process before production.
 

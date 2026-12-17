@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react';
-const API=import.meta.env.VITE_API_URL||'http://localhost:8000';
+const API=import.meta.env.VITE_API_URL||'';
 type Segment={id:string;upload_unconfirmed?:boolean;metadata_review_required?:boolean;segment_number:number;total_segments:number;start_seconds:number;end_seconds:number;duration:number;processing_status:string;drive_verified:boolean;youtube_url?:string;title?:string;description?:string;hashtags?:string[];tags?:string[];category_id?:string;scheduled_at?:string;file_size?:number;width?:number;height?:number;codec?:string;processing_method?:string;progress?:number;thumbnail_text?:string};
 type Job={id:string;source_url:string;status:string;progress:number;stage:string;title?:string;youtube_url?:string;error?:string;drive_verified:boolean;created_at:string;archived?:boolean;duration?:number;clip_target_minutes?:number;clip_parts?:number;clipping_enabled?:boolean};
 export default function App(){
