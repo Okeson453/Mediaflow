@@ -30,3 +30,6 @@
 @media(max-width:390px){.controls{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}.compact-select-menu{max-height:200px}}
 
 .composer{overflow:visible}.composer-heading{border-radius:15px 15px 0 0}
+
+/* Shared editable workflow defaults in Workspace settings */
+.settings-preference-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 14px}.settings-preference-grid>label:not(.switch-label){display:flex;min-width:0;flex-direction:column;gap:7px;color:#556176;font-size:10px;font-weight:700}.settings-preference-grid .switch-label{align-self:end;min-height:41px;padding:7px 0}.settings-switch small{color:var(--subtle);font-size:9px;font-weight:500}.settings-help{margin:16px 0 0;padding-top:12px;border-top:1px solid #edf0f5;color:#8692a4;font-size:9px;line-height:1.55}.settings-card-head:has(.badge){align-items:flex-start}.settings-card-head>.badge{max-width:48%;white-space:normal;text-align:center}@media(max-width:560px){.settings-preference-grid{grid-template-columns:1fr}.settings-card-head>.badge{max-width:100%}}

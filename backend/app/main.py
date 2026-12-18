@@ -12,7 +12,7 @@ from sqlalchemy import select,func, text
 from .config import get_settings
 from .db import get_db,SessionLocal
 from .models import User,VideoJob,VideoSegment,JobLog,Status,AppSetting,OAuthState,OAuthConnection
-from .schemas import Submit,JobOut,SegmentOut,CalendarItemOut,SegmentMetadata,SegmentSchedule,ClippingConfig,UnconfirmedResolution
+from .schemas import Submit,JobOut,SegmentOut,CalendarItemOut,SegmentMetadata,SegmentSchedule,ClippingConfig,WorkflowDefaults,UnconfirmedResolution
 from .youtube_metadata import normalize_youtube_metadata
 from .security import hash_password,verify_password,token_for,current_user
 from .services.urls import validate_url,url_hash,resolve_host_bounded,resolve_fb_watch_video_url
@@ -138,6 +138,22 @@ def login(request:Request,form:OAuth2PasswordRequestForm=Depends(),db:Session=De
     return {"access_token":token_for(u.id),"token_type":"bearer"}
 @app.get("/api/auth/me")
 def me(u:User=Depends(current_user)): return {"id":u.id,"email":u.email}
+@app.get("/api/settings/workflow-defaults",response_model=WorkflowDefaults)
+def get_workflow_defaults(db:Session=Depends(get_db),u:User=Depends(current_user)):
+    row=db.get(AppSetting,"workflow_defaults")
+    if not row: return WorkflowDefaults()
+    try: return WorkflowDefaults.model_validate_json(row.value)
+    except ValueError:
+        logger.warning("Stored workflow defaults are invalid; using schema defaults")
+        return WorkflowDefaults()
+
+@app.put("/api/settings/workflow-defaults",response_model=WorkflowDefaults)
+def save_workflow_defaults(p:WorkflowDefaults,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    row=db.get(AppSetting,"workflow_defaults")
+    if row: row.value=p.model_dump_json()
+    else: db.add(AppSetting(key="workflow_defaults",value=p.model_dump_json()))
+    db.commit()
+    return p
 @app.post("/api/videos",response_model=list[JobOut])
 def submit(p:Submit,db:Session=Depends(get_db),u:User=Depends(current_user)):
     active_statuses = [Status.queued, Status.downloading, Status.drive_uploading, Status.metadata,
