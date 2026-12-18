@@ -2,7 +2,7 @@ from pathlib import Path
 from datetime import datetime,timezone
 from contextlib import asynccontextmanager
 import logging
-from fastapi import FastAPI,Depends,HTTPException,Request
+from fastapi import FastAPI,Depends,HTTPException,Request,WebSocket,WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -19,7 +19,9 @@ from .services.urls import validate_url,url_hash,resolve_host_bounded,resolve_fb
 from .celery_app import celery
 from .tasks import process_job,approve_job,dispatch_scheduled,verify_segment_processing_task,update_job_publication_state
 from datetime import timedelta
-import json, time
+import json, time, asyncio
+import jwt
+from jwt import InvalidTokenError
 from concurrent.futures import ThreadPoolExecutor
 from redis import Redis
 from redis.exceptions import RedisError
@@ -299,8 +301,7 @@ async def event_stream(request:Request,u:User=Depends(current_user)):
         headers={"Cache-Control":"no-cache", "X-Accel-Buffering":"no", "Connection":"keep-alive"})
 
 
-@app.get("/api/stats")
-def stats(db:Session=Depends(get_db),u:User=Depends(current_user)):
+def _analytics_snapshot(db:Session,u:User):
     jobs=list(db.scalars(select(VideoJob).where(VideoJob.user_id==u.id).order_by(VideoJob.created_at)).all())
     counts:dict[str,int]={}
     for job in jobs:
@@ -317,6 +318,38 @@ def stats(db:Session=Depends(get_db),u:User=Depends(current_user)):
     published=counts.get("published",0)
     completed=published+counts.get("scheduled",0)+counts.get("awaiting_approval",0)
     return {"total":len(jobs),"counts":counts,"summary":{"segments":len(segments),"archived":sum(1 for j in jobs if j.archived),"published":published,"success_rate":round(published/len(jobs)*100,1) if jobs else 0,"average_progress":round(sum(j.progress or 0 for j in jobs)/len(jobs),1) if jobs else 0,"completed_pipeline":completed},"daily":daily}
+
+@app.get("/api/stats")
+def stats(db:Session=Depends(get_db),u:User=Depends(current_user)):
+    return _analytics_snapshot(db,u)
+
+@app.websocket("/api/analytics/ws")
+async def analytics_websocket(websocket:WebSocket):
+    token=websocket.query_params.get("token")
+    user=None
+    if token:
+        try:
+            uid=jwt.decode(token,get_settings().jwt_secret,algorithms=["HS256"]).get("sub")
+            with SessionLocal() as db:
+                user=db.get(User,uid) if uid else None
+        except InvalidTokenError:
+            user=None
+    if not user or not user.is_active:
+        await websocket.close(code=1008,reason="Invalid credentials")
+        return
+    await websocket.accept()
+    previous=None
+    try:
+        while True:
+            with SessionLocal() as db:
+                payload=_analytics_snapshot(db,user)
+            signature=json.dumps(payload,sort_keys=True,default=str)
+            if signature!=previous:
+                await websocket.send_text(signature)
+                previous=signature
+            await asyncio.sleep(max(2,s.events_poll_seconds))
+    except WebSocketDisconnect:
+        return
 @app.get("/api/videos/{jid}/logs")
 def logs(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
     j=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
