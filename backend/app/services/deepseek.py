@@ -20,19 +20,31 @@ def reserve_deepseek_budget(settings):
     now=datetime.now(timezone.utc); key=f"mediaflow:deepseek:requests:{now:%Y-%m}"
     try:
         from redis import Redis
+        from redis.exceptions import RedisError
     except ImportError:
         if getattr(settings, "app_env", "development") == "production":
             raise RuntimeError("Redis is required for the DeepSeek request budget in production")
         logger.warning("Redis unavailable in development; DeepSeek monthly budget is not enforced")
         return
-    client=Redis.from_url(settings.redis_url)
+    redis_url = getattr(settings, "redis_url", None)
+    if not redis_url:
+        if getattr(settings, "app_env", "development") == "production":
+            raise RuntimeError("Redis is required for the DeepSeek request budget in production")
+        logger.warning("Redis URL is not configured in development; DeepSeek monthly budget is not enforced")
+        return
     try:
-        value=client.incr(key)
-        if value == 1: client.expire(key, 35*24*3600)
-        if value > getattr(settings, "deepseek_monthly_request_budget", 1000):
-            client.decr(key)
-            raise RuntimeError("DeepSeek monthly request budget exhausted")
-    finally: client.close()
+        client=Redis.from_url(redis_url)
+        try:
+            value=client.incr(key)
+            if value == 1: client.expire(key, 35*24*3600)
+            if value > getattr(settings, "deepseek_monthly_request_budget", 1000):
+                client.decr(key)
+                raise RuntimeError("DeepSeek monthly request budget exhausted")
+        finally: client.close()
+    except RedisError as exc:
+        if getattr(settings, "app_env", "development") == "production":
+            raise RuntimeError("Redis is unavailable for the DeepSeek request budget in production") from exc
+        logger.warning("Redis unavailable in development; DeepSeek monthly budget is not enforced")
 
 def generate(source_url):
     s=get_settings()
