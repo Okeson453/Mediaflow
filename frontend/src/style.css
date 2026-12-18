@@ -113,3 +113,10 @@ body{background:var(--navy);color:var(--frost)}
 /* Let Amber Light live inside the KPI cards as a warm surface tint, not only as a border accent. */
 .metric{background:radial-gradient(ellipse at 100% 0%,rgba(250,169,68,.24) 0%,rgba(250,169,68,.09) 30%,transparent 58%),linear-gradient(145deg,#fff 0%,#F8FAFC 100%)}
 .metric-top i{color:var(--navy);border:1px solid rgba(250,169,68,.38);background:var(--amber-soft)}
+
+/* Amber Light now fills the KPI tiles; navy typography and fine accents keep the data legible. */
+.metric{border-color:rgba(36,73,124,.22);background:var(--amber);box-shadow:0 8px 22px rgba(36,73,124,.12)}
+.metric-top{color:var(--navy)}
+.metric small{color:var(--navy)}
+.metric:before{background:linear-gradient(#24497C,#315B89)}
+.metric-accent span{background:linear-gradient(90deg,#24497C,#315B89 72%,transparent)}
