@@ -33,3 +33,53 @@
 
 /* Shared editable workflow defaults in Workspace settings */
 .settings-preference-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 14px}.settings-preference-grid>label:not(.switch-label){display:flex;min-width:0;flex-direction:column;gap:7px;color:#556176;font-size:10px;font-weight:700}.settings-preference-grid .switch-label{align-self:end;min-height:41px;padding:7px 0}.settings-switch small{color:var(--subtle);font-size:9px;font-weight:500}.settings-help{margin:16px 0 0;padding-top:12px;border-top:1px solid #edf0f5;color:#8692a4;font-size:9px;line-height:1.55}.settings-card-head:has(.badge){align-items:flex-start}.settings-card-head>.badge{max-width:48%;white-space:normal;text-align:center}@media(max-width:560px){.settings-preference-grid{grid-template-columns:1fr}.settings-card-head>.badge{max-width:100%}}
+
+/* Reference-led shared workspace shell: persistent header, slide-out drawer, and quieter enterprise spacing. */
+.shell{min-height:100vh}
+body.drawer-open{overflow:hidden}
+.drawer{position:fixed;inset:0 auto 0 0;z-index:42;display:flex;width:min(320px,88vw);height:100dvh;flex:0 0 auto;flex-direction:column;padding:0 16px 16px;border-right:1px solid var(--line);background:#fff;box-shadow:16px 0 42px rgba(28,35,61,.13);transform:translateX(-105%);visibility:hidden;pointer-events:none;transition:transform .24s cubic-bezier(.2,.75,.25,1),visibility .24s}
+.drawer.open{transform:translateX(0);visibility:visible;pointer-events:auto}
+.side-head{min-height:78px;margin:0 -16px;padding:0 22px;border-bottom:1px solid var(--line)}
+.side-head>button{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#f7f7fb;font-size:22px}
+.workspace{margin-top:17px;padding:12px;border-radius:12px}
+.drawer nav{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin-top:19px;padding-bottom:12px}
+.drawer nav button{min-height:42px;border-radius:10px}
+.drawer nav .support-link{margin-top:2px}
+.support-link span{flex:1}
+.side-bottom{flex:0 0 auto;padding-top:6px}
+.system{padding:13px 9px;border-top:1px solid var(--line)}
+.user{padding:14px 9px}
+.signout{min-height:40px}
+.overlay{position:fixed;inset:0;z-index:40;display:block;width:100%;height:100%;padding:0;border:0;background:rgba(22,28,47,.42);backdrop-filter:blur(2px);animation:fade-in .16s ease-out}
+main{width:100%;min-width:0}
+header{position:sticky;top:0;z-index:25;height:78px;padding:0 clamp(22px,4vw,48px);background:rgba(255,255,255,.93)}
+.menu{display:grid;place-items:center;width:40px;height:40px;margin-right:15px;border:1px solid #e8eaf1;border-radius:11px;background:#fff;font-size:17px;transition:background .18s,border-color .18s,color .18s}
+.menu:hover{border-color:#d7d2f7;color:var(--purple-dark);background:var(--purple-soft)}
+.content{max-width:1440px;padding:34px clamp(22px,3.3vw,46px) 44px}
+.heading{margin-bottom:28px}
+.heading h1{font-size:clamp(29px,3vw,38px);letter-spacing:-1.45px}
+.heading p{font-size:13px;line-height:1.55}
+.metric,.analytics,.panel,.chart-card,.job,.static-summary,.settings-card,.calendar-intro,.calendar-toolbar{border-radius:18px}
+.settings-view{margin-top:22px}
+.settings-grid{grid-template-columns:minmax(0,1fr);gap:16px}
+.settings-card{padding:23px 24px;border-radius:18px}
+.settings-hero{min-height:106px;gap:16px}
+.settings-hero h2{font-size:21px}
+.settings-hero p{font-size:12px}
+.settings-card-head{margin-bottom:16px}
+.settings-card h3{font-size:15px}
+.settings-card p{font-size:11px;line-height:1.5}
+.settings-preference-grid{display:flex;flex-direction:column;gap:0}
+.settings-preference-grid>label:not(.switch-label){min-height:50px;flex-direction:row;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #eff1f5;font-size:11px}
+.settings-preference-grid>label:not(.switch-label)>.compact-select{width:min(52%,260px)}
+.settings-preference-grid .switch-label{align-self:stretch;min-height:56px;padding:10px 0;border-bottom:1px solid #eff1f5}
+.settings-preference-grid .switch-label b{flex:1}
+.settings-preference-grid .switch-label small{font-size:10px}
+.settings-help{margin-top:13px;font-size:10px}
+.identity-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.identity-grid>div{padding:12px;border:1px solid #edf0f5;border-radius:11px;background:#fbfcfe}
+.identity-grid small{font-size:10px}
+.identity-grid strong{font-size:12px}
+@media(max-width:820px){.drawer{width:min(360px,86vw)}.content{padding-inline:26px}}
+@media(max-width:600px){header{height:66px;padding-inline:16px}.menu{margin-right:10px}.content{padding:25px 20px 34px}.heading h1{font-size:29px}.settings-card{padding:20px 18px}.settings-hero{min-height:104px}.settings-hero .badge{align-self:flex-start}.identity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.settings-preference-grid>label:not(.switch-label)>.compact-select{width:52%}}
+@media(max-width:390px){.content{padding-inline:16px}.heading h1{font-size:27px}.crumb{font-size:10px}.crumb b{padding:0 5px}.top-actions>b{width:28px;height:28px}.identity-grid{grid-template-columns:1fr 1fr}}
