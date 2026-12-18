@@ -12,7 +12,7 @@ from sqlalchemy import select,func, text
 from .config import get_settings
 from .db import get_db,SessionLocal
 from .models import User,VideoJob,VideoSegment,JobLog,Status,AppSetting,OAuthState,OAuthConnection
-from .schemas import Submit,JobOut,SegmentOut,SegmentMetadata,SegmentSchedule,ClippingConfig,UnconfirmedResolution
+from .schemas import Submit,JobOut,SegmentOut,CalendarItemOut,SegmentMetadata,SegmentSchedule,ClippingConfig,UnconfirmedResolution
 from .youtube_metadata import normalize_youtube_metadata
 from .security import hash_password,verify_password,token_for,current_user
 from .services.urls import validate_url,url_hash,resolve_host_bounded,resolve_fb_watch_video_url
@@ -182,6 +182,58 @@ def submit(p:Submit,db:Session=Depends(get_db),u:User=Depends(current_user)):
 @app.get("/api/videos",response_model=list[JobOut])
 def videos(db:Session=Depends(get_db),u:User=Depends(current_user)):
     return db.scalars(select(VideoJob).where(VideoJob.user_id==u.id).order_by(VideoJob.created_at.desc()).limit(250)).all()
+
+@app.get("/api/calendar",response_model=list[CalendarItemOut])
+def calendar(start:datetime|None=None,end:datetime|None=None,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    """Return the user's scheduled publishing items for the calendar window."""
+    window_start=start or datetime.now(timezone.utc)
+    if window_start.tzinfo is None:
+        window_start=window_start.replace(tzinfo=timezone.utc)
+    window_start=window_start.astimezone(timezone.utc)
+    window_end=end or window_start+timedelta(days=31)
+    if window_end.tzinfo is None:
+        window_end=window_end.replace(tzinfo=timezone.utc)
+    window_end=window_end.astimezone(timezone.utc)
+    if window_end<=window_start:
+        raise HTTPException(422,"Calendar end must be after start")
+    rows=db.execute(select(VideoSegment,VideoJob).join(VideoJob,VideoSegment.job_id==VideoJob.id).where(
+        VideoJob.user_id==u.id,
+        VideoSegment.scheduled_at.is_not(None),
+        VideoSegment.scheduled_at>=window_start,
+        VideoSegment.scheduled_at<=window_end,
+        VideoSegment.processing_status.in_(["scheduled","quota_wait","reconnect_wait","upload_retry","youtube_uploading","published"]),
+    ).order_by(VideoSegment.scheduled_at,VideoSegment.segment_number)).all()
+    return [{"segment_id":segment.id,"job_id":job.id,"segment_number":segment.segment_number,
+             "total_segments":segment.total_segments,"title":segment.title,"source_title":job.title,
+             "source_url":job.source_url,"processing_status":segment.processing_status,
+             "scheduled_at":segment.scheduled_at,"duration":segment.duration,
+             "youtube_url":segment.youtube_url,"drive_verified":segment.drive_verified}
+            for segment,job in rows]
+
+@app.patch("/api/calendar/{sid}")
+def reschedule_calendar_item(sid:str,p:SegmentSchedule,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    segment=db.scalar(select(VideoSegment).join(VideoJob,VideoSegment.job_id==VideoJob.id).where(
+        VideoSegment.id==sid,VideoJob.user_id==u.id).with_for_update())
+    if not segment: raise HTTPException(404,"Calendar item not found")
+    if segment.processing_status!="scheduled": raise HTTPException(409,"Only scheduled segments can be rescheduled")
+    if p.scheduled_at.tzinfo is None or p.scheduled_at<=datetime.now(timezone.utc):
+        raise HTTPException(422,"Future timezone-aware datetime required")
+    segment.scheduled_at=p.scheduled_at.astimezone(timezone.utc)
+    db.commit()
+    return {"status":"rescheduled","scheduled_at":segment.scheduled_at}
+
+@app.delete("/api/calendar/{sid}")
+def cancel_calendar_item(sid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    segment=db.scalar(select(VideoSegment).join(VideoJob,VideoSegment.job_id==VideoJob.id).where(
+        VideoSegment.id==sid,VideoJob.user_id==u.id).with_for_update())
+    if not segment: raise HTTPException(404,"Calendar item not found")
+    if segment.processing_status!="scheduled": raise HTTPException(409,"Only scheduled segments can be cancelled")
+    job=db.get(VideoJob,segment.job_id)
+    segment.scheduled_at=None
+    segment.processing_status="awaiting_approval"
+    db.commit()
+    if job: update_job_publication_state(db,job)
+    return {"status":"cancelled"}
 
 @app.patch("/api/videos/{jid}/clipping",response_model=JobOut)
 def update_clipping(jid:str,p:ClippingConfig,db:Session=Depends(get_db),u:User=Depends(current_user)):

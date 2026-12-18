@@ -51,6 +51,21 @@ class SegmentOut(BaseModel):
     scheduled_at:datetime|None=None
     model_config=ConfigDict(from_attributes=True)
 
+class CalendarItemOut(BaseModel):
+    segment_id:str
+    job_id:str
+    segment_number:int
+    total_segments:int
+    title:str|None=None
+    source_title:str|None=None
+    source_url:str
+    processing_status:str
+    scheduled_at:datetime
+    duration:float
+    youtube_url:str|None=None
+    drive_verified:bool=False
+    model_config=ConfigDict(from_attributes=True)
+
 class SegmentMetadata(BaseModel):
     title:str=Field(min_length=1,max_length=100)
     description:str=Field(max_length=5000)
