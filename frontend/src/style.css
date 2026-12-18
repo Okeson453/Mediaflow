@@ -148,3 +148,8 @@ body{background:var(--navy);color:var(--frost)}
 .queue .queue-empty h3{color:var(--frost)}
 .queue .queue-empty p{color:rgba(220,230,241,.82)}
 .queue .queue-empty .empty-action{border-color:rgba(250,169,68,.55);color:var(--navy);background:var(--amber)}
+
+/* Sauna-inspired cool/warm balance: a concentrated, brighter Amber Light source spills into Blue Snow panels. */
+.panel.composer,.queue .job,.queue .queue-empty{border-color:rgba(250,169,68,.74);background:radial-gradient(ellipse at 98% 7%,rgba(250,169,68,.78) 0%,rgba(250,169,68,.42) 18%,rgba(250,169,68,.17) 37%,transparent 64%),var(--navy);box-shadow:0 0 0 1px rgba(250,169,68,.20),0 0 38px rgba(250,169,68,.34),0 16px 38px rgba(36,73,124,.26)}
+.composer-heading{background:radial-gradient(ellipse at 98% 7%,rgba(250,169,68,.34),transparent 58%),transparent}
+.panel.composer:hover,.queue .job:hover,.queue .queue-empty:hover{box-shadow:0 0 0 1px rgba(250,169,68,.34),0 0 48px rgba(250,169,68,.42),0 18px 42px rgba(36,73,124,.3)}
