@@ -109,3 +109,7 @@ body{background:var(--navy);color:var(--frost)}
 .content>.heading .eyebrow{color:var(--amber)}
 .content>footer{border-top-color:rgba(220,230,241,.32);color:var(--frost)}
 .content>footer span:first-child{color:var(--frost)}
+
+/* Let Amber Light live inside the KPI cards as a warm surface tint, not only as a border accent. */
+.metric{background:radial-gradient(ellipse at 100% 0%,rgba(250,169,68,.24) 0%,rgba(250,169,68,.09) 30%,transparent 58%),linear-gradient(145deg,#fff 0%,#F8FAFC 100%)}
+.metric-top i{color:var(--navy);border:1px solid rgba(250,169,68,.38);background:var(--amber-soft)}
