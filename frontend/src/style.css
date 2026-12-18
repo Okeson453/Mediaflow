@@ -172,3 +172,36 @@ body{background:var(--navy);color:var(--frost)}
 .analytics .mix-list div{border-bottom-color:rgba(220,230,241,.18);color:rgba(220,230,241,.84)}
 .analytics .mix-list i{background:rgba(220,230,241,.48)}
 .analytics .mix-list i.warn{background:var(--amber)}
+
+/* Blue Snow navigation chrome with Frost White labels and Amber Light active states. */
+header{border-bottom-color:rgba(250,169,68,.58);background:rgba(36,73,124,.97);box-shadow:0 8px 24px rgba(36,73,124,.18)}
+.crumb{color:rgba(220,230,241,.72)}
+.crumb b{color:var(--amber)}
+.crumb strong{color:var(--frost)}
+header .menu{border-color:rgba(250,169,68,.48);color:var(--frost);background:rgba(220,230,241,.08)}
+header .menu:hover{border-color:var(--amber);color:var(--navy);background:var(--amber);box-shadow:0 0 18px rgba(250,169,68,.35)}
+.top-actions button{color:var(--frost)}
+.top-actions button:hover{color:var(--amber)}
+.top-actions>b{color:var(--navy);background:var(--amber);box-shadow:0 0 18px rgba(250,169,68,.24)}
+.live{color:#72E0B1}
+.drawer{border-right-color:rgba(250,169,68,.58);background:radial-gradient(ellipse at 100% 0%,rgba(250,169,68,.24),transparent 45%),var(--navy);box-shadow:16px 0 42px rgba(36,73,124,.38),4px 0 26px rgba(250,169,68,.16)}
+.drawer .side-head{border-bottom-color:rgba(220,230,241,.22)}
+.drawer .logo{color:var(--frost)}
+.drawer .logo b{color:var(--navy);background:var(--amber);box-shadow:0 0 18px rgba(250,169,68,.38)}
+.drawer .logo span span{color:var(--amber)}
+.drawer .side-head>button{border:1px solid rgba(250,169,68,.45);color:var(--frost);background:rgba(220,230,241,.08)}
+.drawer .side-head>button:hover{color:var(--navy);background:var(--amber)}
+.drawer .workspace{border-color:rgba(220,230,241,.24);background:rgba(220,230,241,.08)}
+.drawer .workspace>b,.drawer .user>b{color:var(--navy);background:var(--amber)}
+.drawer .workspace strong,.drawer .user strong{color:var(--frost)}
+.drawer .workspace small,.drawer .user small,.drawer .workspace i{color:rgba(220,230,241,.72)}
+.drawer nav small{color:rgba(220,230,241,.62)}
+.drawer nav button{color:rgba(220,230,241,.86)}
+.drawer nav button:hover,.drawer nav button.active{color:var(--amber);background:rgba(250,169,68,.15);box-shadow:inset 0 0 0 1px rgba(250,169,68,.30),0 0 18px rgba(250,169,68,.13)}
+.drawer nav button em{color:var(--navy);background:var(--amber)}
+.drawer .system,.drawer .user{border-top-color:rgba(220,230,241,.20)}
+.drawer .system{color:#72E0B1}
+.drawer .system b{color:var(--frost)}
+.drawer .system small{color:rgba(220,230,241,.68)}
+.drawer .signout{color:rgba(220,230,241,.78)}
+.drawer .signout:hover{color:#ff9eaa;background:rgba(255,158,170,.12)}
