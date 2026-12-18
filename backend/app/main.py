@@ -301,8 +301,22 @@ async def event_stream(request:Request,u:User=Depends(current_user)):
 
 @app.get("/api/stats")
 def stats(db:Session=Depends(get_db),u:User=Depends(current_user)):
-    rows=db.execute(select(VideoJob.status,func.count()).where(VideoJob.user_id==u.id).group_by(VideoJob.status)).all()
-    counts={x.value:n for x,n in rows};return {"total":sum(counts.values()),"counts":counts}
+    jobs=list(db.scalars(select(VideoJob).where(VideoJob.user_id==u.id).order_by(VideoJob.created_at)).all())
+    counts:dict[str,int]={}
+    for job in jobs:
+        key=job.status.value if hasattr(job.status,"value") else str(job.status)
+        counts[key]=counts.get(key,0)+1
+    segments=list(db.scalars(select(VideoSegment).join(VideoJob,VideoSegment.job_id==VideoJob.id).where(VideoJob.user_id==u.id)).all())
+    now=datetime.now(timezone.utc)
+    daily=[]
+    for offset in range(29,-1,-1):
+        day=(now-timedelta(days=offset)).date()
+        day_jobs=[j for j in jobs if j.created_at and j.created_at.date()==day]
+        day_ids={j.id for j in day_jobs}
+        daily.append({"date":day.isoformat(),"submitted":len(day_jobs),"published":sum(1 for j in day_jobs if j.status==Status.published),"failed":sum(1 for j in day_jobs if j.status==Status.failed),"segments":sum(1 for x in segments if x.job_id in day_ids)})
+    published=counts.get("published",0)
+    completed=published+counts.get("scheduled",0)+counts.get("awaiting_approval",0)
+    return {"total":len(jobs),"counts":counts,"summary":{"segments":len(segments),"archived":sum(1 for j in jobs if j.archived),"published":published,"success_rate":round(published/len(jobs)*100,1) if jobs else 0,"average_progress":round(sum(j.progress or 0 for j in jobs)/len(jobs),1) if jobs else 0,"completed_pipeline":completed},"daily":daily}
 @app.get("/api/videos/{jid}/logs")
 def logs(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
     j=db.scalar(select(VideoJob).where(VideoJob.id==jid,VideoJob.user_id==u.id))
