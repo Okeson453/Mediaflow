@@ -120,3 +120,31 @@ body{background:var(--navy);color:var(--frost)}
 .metric small{color:var(--navy)}
 .metric:before{background:linear-gradient(#24497C,#315B89)}
 .metric-accent span{background:linear-gradient(90deg,#24497C,#315B89 72%,transparent)}
+
+/* Blue Snow workflow and queue panels with visible Amber Light emission. */
+.panel.composer,.queue .job,.queue .queue-empty{border-color:rgba(250,169,68,.52);background:radial-gradient(ellipse at 100% 0%,rgba(250,169,68,.30) 0%,rgba(250,169,68,.12) 28%,transparent 58%),var(--navy);box-shadow:0 0 0 1px rgba(250,169,68,.14),0 0 30px rgba(250,169,68,.25),0 16px 38px rgba(36,73,124,.26)}
+.panel.composer:hover,.queue .job:hover,.queue .queue-empty:hover{box-shadow:0 0 0 1px rgba(250,169,68,.25),0 0 38px rgba(250,169,68,.32),0 18px 42px rgba(36,73,124,.3)}
+.composer-heading{border-bottom-color:rgba(220,230,241,.22);background:radial-gradient(ellipse at 100% 0%,rgba(250,169,68,.18),transparent 58%),transparent}
+.composer form{background:transparent}
+.composer label,.composer .controls>label,.composer-step strong,.composer-title h2,.composer .switch-label b{color:var(--frost)}
+.composer-title p,.composer-step small,.composer .input-hint,.composer .submit-group>small,.composer .switch-label small{color:rgba(220,230,241,.82)}
+.composer-foot{border-top-color:rgba(220,230,241,.22)}
+.composer .switch-label input:checked+span{background:var(--amber)}
+.composer .field-error{color:#ff9eaa!important}
+.composer textarea:focus,.composer input:focus,.composer select:focus,.composer .compact-select-trigger:focus-visible{border-color:var(--amber);box-shadow:0 0 0 3px rgba(250,169,68,.26)}
+.queue>.section-head h2{color:var(--frost)}
+.queue>.section-head .eyebrow{color:var(--amber)}
+.queue .tabs button{color:rgba(220,230,241,.86)}
+.queue .tabs button:hover,.queue .tabs button.selected{color:var(--amber);border-color:rgba(250,169,68,.42);background:rgba(250,169,68,.13)}
+.queue .tabs button.selected em{color:var(--navy);background:var(--amber)}
+.queue .job-title h3,.queue .segments-head,.queue .segment strong,.queue .job-actions button{color:var(--frost)}
+.queue .job-title small,.queue .job-meta,.queue .segments-head small,.queue .segment small{color:rgba(220,230,241,.78)}
+.queue .job-meta .green{color:#72E0B1}
+.queue .segments,.queue .segment{border-color:rgba(220,230,241,.23)}
+.queue .progress,.queue .mini-progress{background:rgba(220,230,241,.20)}
+.queue .progress i,.queue .mini-progress i{background:linear-gradient(90deg,#FAA944,#FFE2AA)}
+.queue .job-actions a,.queue .segment-actions a{color:var(--amber)}
+.queue .queue-empty>b{color:var(--amber);background:rgba(250,169,68,.16)}
+.queue .queue-empty h3{color:var(--frost)}
+.queue .queue-empty p{color:rgba(220,230,241,.82)}
+.queue .queue-empty .empty-action{border-color:rgba(250,169,68,.55);color:var(--navy);background:var(--amber)}
