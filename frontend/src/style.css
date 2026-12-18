@@ -99,3 +99,13 @@ header{position:sticky;top:0;z-index:25;height:78px;padding:0 clamp(22px,4vw,48p
 .menu:focus-visible,.compact-select-trigger:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
 ::selection{color:#24497C;background:#FAD39B}
 .btn.danger:hover:not(:disabled){color:var(--red);border-color:#f3ccd2;background:var(--red-soft);box-shadow:none}
+
+/* Blue Snow is the workspace canvas; Frost White content surfaces stay bright and legible. */
+:root{--frost:#DCE6F1;--canvas:var(--navy)}
+body{background:var(--navy);color:var(--frost)}
+.auth{background:var(--navy)}
+.content>.heading h1{color:var(--frost)}
+.content>.heading p{color:rgba(220,230,241,.9)}
+.content>.heading .eyebrow{color:var(--amber)}
+.content>footer{border-top-color:rgba(220,230,241,.32);color:var(--frost)}
+.content>footer span:first-child{color:var(--frost)}
