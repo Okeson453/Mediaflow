@@ -1,6 +1,7 @@
 from pathlib import Path
 from datetime import datetime,timezone
 from contextlib import asynccontextmanager
+import logging
 from fastapi import FastAPI,Depends,HTTPException,Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, RedirectResponse
@@ -24,6 +25,7 @@ from redis import Redis
 from redis.exceptions import RedisError
 from fastapi.responses import Response
 from .observability import configure_json_logging, metrics_payload, install_job_transition_metrics
+logger = logging.getLogger(__name__)
 configure_json_logging()
 install_job_transition_metrics()
 s=get_settings()
@@ -94,11 +96,19 @@ def metrics(request:Request):
 def health(db:Session=Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
-        client=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
-        try: client.ping()
-        finally: client.close()
-    except Exception:
+    except Exception as exc:
+        logger.error("Health check database probe failed (%s)", type(exc).__name__)
         raise HTTPException(503,"A required dependency is unavailable")
+    client=None
+    try:
+        client=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
+        client.ping()
+    except Exception as exc:
+        logger.error("Health check Redis probe failed (%s)", type(exc).__name__)
+        raise HTTPException(503,"A required dependency is unavailable")
+    finally:
+        if client is not None:
+            client.close()
     return {"status":"ok","database":"ok","redis":"ok"}
 @app.post("/api/auth/login")
 def login(request:Request,form:OAuth2PasswordRequestForm=Depends(),db:Session=Depends(get_db)):
