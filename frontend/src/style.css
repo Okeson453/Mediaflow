@@ -153,3 +153,22 @@ body{background:var(--navy);color:var(--frost)}
 .panel.composer,.queue .job,.queue .queue-empty{border-color:rgba(250,169,68,.74);background:radial-gradient(ellipse at 98% 7%,rgba(250,169,68,.78) 0%,rgba(250,169,68,.42) 18%,rgba(250,169,68,.17) 37%,transparent 64%),var(--navy);box-shadow:0 0 0 1px rgba(250,169,68,.20),0 0 38px rgba(250,169,68,.34),0 16px 38px rgba(36,73,124,.26)}
 .composer-heading{background:radial-gradient(ellipse at 98% 7%,rgba(250,169,68,.34),transparent 58%),transparent}
 .panel.composer:hover,.queue .job:hover,.queue .queue-empty:hover{box-shadow:0 0 0 1px rgba(250,169,68,.34),0 0 48px rgba(250,169,68,.42),0 18px 42px rgba(36,73,124,.3)}
+
+/* Performance Intelligence: Blue Snow dashboard surfaces with warm, localized Amber Light. */
+.analytics{border-color:rgba(250,169,68,.74);background:radial-gradient(ellipse at 98% 3%,rgba(250,169,68,.78) 0%,rgba(250,169,68,.42) 18%,rgba(250,169,68,.17) 37%,transparent 64%),var(--navy);box-shadow:0 0 0 1px rgba(250,169,68,.20),0 0 38px rgba(250,169,68,.34),0 16px 38px rgba(36,73,124,.26)}
+.analytics .section-head h2{color:var(--frost)}
+.analytics .section-head .eyebrow{color:var(--amber)}
+.analytics .section-head p{color:rgba(220,230,241,.84)}
+.analytics .chart-card{border-color:rgba(250,169,68,.42);background:radial-gradient(ellipse at 98% 5%,rgba(250,169,68,.30),transparent 52%),var(--navy);box-shadow:inset 0 0 28px rgba(250,169,68,.10)}
+.analytics .chart-title b,.analytics .donut strong,.analytics .mix-list b{color:var(--frost)}
+.analytics .chart-title small,.analytics .legend,.analytics .y-axis,.analytics .x-axis,.analytics .donut small{color:rgba(220,230,241,.82)}
+.analytics .gridline{stroke:rgba(220,230,241,.22)}
+.analytics .legend i{background:var(--amber)}
+.analytics .legend i.published,.analytics .mix-list i.good{background:#31b57e}
+.analytics .legend i.failed,.analytics .mix-list i.bad{background:#e46d7a}
+.analytics .chart polyline.submitted{stroke:var(--amber)}
+.analytics .donut{background:conic-gradient(#31b57e var(--published),rgba(220,230,241,.25) 0)}
+.analytics .donut:after{background:var(--navy)}
+.analytics .mix-list div{border-bottom-color:rgba(220,230,241,.18);color:rgba(220,230,241,.84)}
+.analytics .mix-list i{background:rgba(220,230,241,.48)}
+.analytics .mix-list i.warn{background:var(--amber)}
