@@ -68,6 +68,12 @@ class VideoJob(Base):
     scheduled_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),index=True)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=utcnow)
     logs:Mapped[list["JobLog"]]=relationship(back_populates="job",cascade="all,delete-orphan")
+
+    @property
+    def drive_folder_url(self)->str|None:
+        # Prefer the folder that contains this source's actual clip MP4s.
+        folder_id=self.drive_videos_folder_id or self.drive_folder_id
+        return f"https://drive.google.com/drive/folders/{folder_id}" if folder_id else None
 class JobLog(Base):
     __tablename__="job_logs"
     id:Mapped[str]=mapped_column(String(36),primary_key=True,default=lambda:str(uuid.uuid4()))

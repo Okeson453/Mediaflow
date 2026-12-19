@@ -205,3 +205,6 @@ header .menu:hover{border-color:var(--amber);color:var(--navy);background:var(--
 .drawer .system small{color:rgba(220,230,241,.68)}
 .drawer .signout{color:rgba(220,230,241,.78)}
 .drawer .signout:hover{color:#ff9eaa;background:rgba(255,158,170,.12)}
+
+/* Per-source Google Drive archive shortcut */
+.job-actions a.drive-folder-link{display:inline-flex;align-items:center;gap:6px;padding:8px 11px;border:1px solid #C6D4E3;border-radius:8px;color:#193A62;background:#EEF3F8;font-size:10px;font-weight:750;text-decoration:none;transition:background .18s,border-color .18s,transform .18s}.job-actions a.drive-folder-link:hover{transform:translateY(-1px);border-color:#9BB5D2;background:#DCE6F1;color:#193A62}

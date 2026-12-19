@@ -23,6 +23,7 @@ class JobOut(BaseModel):
     width:int|None=None;height:int|None=None;file_size:int|None=None
     drive_verified:bool;youtube_url:str|None=None;visibility:str;publishing_mode:str="manual";error:str|None=None;created_at:datetime
     clipping_enabled:bool=True;clip_target_minutes:int=20;clip_parts:int|None=None;publish_interval_minutes:int=30;archived:bool=False
+    drive_folder_url:str|None=None
 
 class SegmentOut(BaseModel):
     id:str
