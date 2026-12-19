@@ -190,3 +190,14 @@ def test_railway_api_command_disables_raw_url_access_logging():
     docs = (ROOT.parent / "deploy" / "railway-services.md").read_text()
     assert "--no-access-log" in dockerfile
     assert "--no-access-log" in docs
+
+
+def test_google_refresh_reloads_connection_under_row_lock():
+    tasks = (ROOT / "app" / "tasks.py").read_text()
+    start = tasks.index("def google_token(")
+    end = tasks.index("\n\ndef create_or_get_drive_folder", start)
+    refresh = tasks[start:end]
+    assert ".with_for_update()" in refresh
+    assert ".execution_options(populate_existing=True)" in refresh
+    assert "credentials.refresh(google_token_request())" in refresh
+    assert "db.rollback()" in refresh
