@@ -477,7 +477,7 @@ def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
             from .services.google import verify_google_services
             providers=verify_google_services(google_token(db,u.id))
         except Exception:
-            logger.warning("Google connection verification failed for user %s",u.id,exc_info=True)
+            logger.warning("Google connection verification failed for user %s (%s)",u.id,type(exc).__name__)
             providers["drive_error"]="Google credentials could not be refreshed. Reconnect Google and try again."
             providers["youtube_error"]="Google credentials could not be refreshed. Reconnect Google and try again."
     pause = publish_pause_status(u.id)
