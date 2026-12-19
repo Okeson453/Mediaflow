@@ -9,7 +9,7 @@ RUN npm run build
 
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN apt-get update && apt-get install -y --no-install-recommends bash ffmpeg ca-certificates libgomp1 gosu && rm -rf /var/lib/apt/lists/* \
+RUN unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy && apt-get update && apt-get install -y --no-install-recommends bash ffmpeg ca-certificates libgomp1 gosu && rm -rf /var/lib/apt/lists/* \
  && groupadd --gid 10001 mediaflow && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin mediaflow
 WORKDIR /app
 COPY backend/requirements-prod.txt ./requirements.txt
