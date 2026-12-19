@@ -442,9 +442,20 @@ def google_connect(db:Session=Depends(get_db),u:User=Depends(current_user)):
 @app.get("/api/integrations/google/status")
 def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
     from .publish_pause import publish_pause_status
-    connected = db.scalar(select(OAuthConnection.id).where(OAuthConnection.user_id==u.id,OAuthConnection.provider=="google")) is not None
+    exists = db.scalar(select(OAuthConnection.id).where(OAuthConnection.user_id==u.id,OAuthConnection.provider=="google")) is not None
+    providers={"drive_connected":False,"youtube_connected":False,"drive_error":None,"youtube_error":None}
+    if exists:
+        try:
+            from .tasks import google_token
+            from .services.google import verify_google_services
+            providers=verify_google_services(google_token(db,u.id))
+        except Exception:
+            logger.warning("Google connection verification failed for user %s",u.id,exc_info=True)
+            providers["drive_error"]="Google credentials could not be refreshed. Reconnect Google and try again."
+            providers["youtube_error"]="Google credentials could not be refreshed. Reconnect Google and try again."
     pause = publish_pause_status(u.id)
-    return {"connected":connected,"reconnect_required":bool(pause["reconnect_required"]),"publishing_paused":bool(pause["paused"]),"pause_reason":pause["reason"],"retry_after_seconds":pause["retry_after_seconds"]}
+    connected=bool(providers["drive_connected"] and providers["youtube_connected"])
+    return {"connected":connected,"oauth_connected":exists,**providers,"reconnect_required":bool(pause["reconnect_required"]),"publishing_paused":bool(pause["paused"]),"pause_reason":pause["reason"],"retry_after_seconds":pause["retry_after_seconds"]}
 
 @app.get("/api/integrations/google/callback")
 def google_callback(code:str,state:str,scope:str|None=None,db:Session=Depends(get_db)):
@@ -454,6 +465,7 @@ def google_callback(code:str,state:str,scope:str|None=None,db:Session=Depends(ge
     if not record or record.expires_at < datetime.now(timezone.utc):
         if record: db.delete(record);db.commit()
         raise HTTPException(400,"OAuth state is invalid or expired; reconnect your Google account")
+    user_id=record.user_id
     if not s.google_client_id or not s.google_client_secret:
         raise HTTPException(503,"Google OAuth credentials are not configured")
     config={"web":{"client_id":s.google_client_id,"client_secret":s.google_client_secret,
@@ -467,20 +479,29 @@ def google_callback(code:str,state:str,scope:str|None=None,db:Session=Depends(ge
     )
     disable_google_oauth_environment_proxy(flow)
     apply_google_callback_scope(flow, scope)
-    flow.fetch_token(code=code)
-    credentials=flow.credentials
-    token_json=credentials.to_json()
-    conn=db.scalar(select(OAuthConnection).where(
-      OAuthConnection.user_id==record.user_id,OAuthConnection.provider=="google"))
-    if conn: conn.encrypted_token=encrypt(token_json)
-    else: db.add(OAuthConnection(user_id=record.user_id,provider="google",encrypted_token=encrypt(token_json)))
-    db.delete(record);db.commit()
+    try:
+        flow.fetch_token(code=code)
+        credentials=flow.credentials
+        token_json=credentials.to_json()
+        conn=db.scalar(select(OAuthConnection).where(
+          OAuthConnection.user_id==record.user_id,OAuthConnection.provider=="google"))
+        if conn: conn.encrypted_token=encrypt(token_json)
+        else: db.add(OAuthConnection(user_id=record.user_id,provider="google",encrypted_token=encrypt(token_json)))
+        db.delete(record);db.commit()
+    except Exception:
+        db.rollback()
+        db.delete(record);db.commit()
+        logger.warning("Google OAuth callback failed for user %s",user_id,exc_info=True)
+        return RedirectResponse(url=s.frontend_origin.rstrip("/")+"/?google=error",status_code=303)
     from .publish_pause import clear_reconnect_required
-    clear_reconnect_required(record.user_id)
-    paused_jobs=db.scalars(select(VideoJob).where(VideoJob.user_id==record.user_id,VideoJob.status==Status.paused,VideoJob.stage=="google_reconnect")).all()
-    for job in paused_jobs:
-        process_job.delay(job.id)
-    dispatch_scheduled.delay()
+    try:
+        clear_reconnect_required(user_id)
+        paused_jobs=db.scalars(select(VideoJob).where(VideoJob.user_id==user_id,VideoJob.status==Status.paused,VideoJob.stage=="google_reconnect")).all()
+        for job in paused_jobs:
+            process_job.delay(job.id)
+        dispatch_scheduled.delay()
+    except Exception:
+        logger.warning("Google OAuth succeeded but job resume dispatch failed for user %s",user_id,exc_info=True)
     return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=connected", status_code=303)
 
 

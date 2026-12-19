@@ -84,3 +84,51 @@ def test_youtube_insert_uses_canonical_metadata_and_kids_declaration(monkeypatch
     assert len(body["snippet"]["description"].encode()) <= 4900
     assert body["status"] == {"privacyStatus": "private", "selfDeclaredMadeForKids": False}
     assert result["id"] == "abcdefghijk"
+
+
+def test_google_connection_verification_checks_drive_and_youtube_independently(monkeypatch):
+    from app.services import google as google_service
+
+    class Request:
+        def __init__(self, result): self.result = result
+        def execute(self): return self.result
+
+    class DriveFiles:
+        def list(self, **kwargs):
+            assert kwargs == {"pageSize": 1, "fields": "files(id)"}
+            return Request({"files": []})
+
+    class Drive:
+        def files(self): return DriveFiles()
+
+    class Channels:
+        def list(self, **kwargs):
+            assert kwargs == {"part": "id", "mine": True, "maxResults": 1}
+            return Request({"items": [{"id": "channel-id"}]})
+
+    class YouTube:
+        def channels(self): return Channels()
+
+    monkeypatch.setattr(google_service, "_google_service", lambda name, token: Drive() if name == "drive" else YouTube())
+    result = google_service.verify_google_services({"access_token": "not-printed"})
+    assert result["drive_connected"] is True
+    assert result["youtube_connected"] is True
+    assert result["drive_error"] is None
+    assert result["youtube_error"] is None
+
+
+def test_google_connection_verification_does_not_claim_youtube_without_channel(monkeypatch):
+    from app.services import google as google_service
+
+    class Request:
+        def execute(self): return {"items": []}
+
+    class Service:
+        def channels(self): return self
+        def list(self, **kwargs): return Request()
+        def files(self): return self
+
+    monkeypatch.setattr(google_service, "_google_service", lambda name, token: Service())
+    result = google_service.verify_google_services({"access_token": "not-printed"})
+    assert result["youtube_connected"] is False
+    assert result["youtube_error"] == "No YouTube channel is available for this Google account."

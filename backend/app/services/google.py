@@ -10,6 +10,36 @@ def _google_service(name, token):
     credentials = Credentials.from_authorized_user_info(token)
     return build(name, "v3", http=google_api_http(credentials), cache_discovery=False)
 
+
+def verify_google_services(token):
+    """Verify usable Drive and YouTube access, not just the presence of a token row."""
+    result = {"drive_connected": False, "youtube_connected": False,
+              "drive_error": None, "youtube_error": None}
+    try:
+        drive = _google_service("drive", token)
+        drive.files().list(pageSize=1, fields="files(id)").execute()
+        result["drive_connected"] = True
+    except Exception as exc:
+        result["drive_error"] = _connection_error(exc)
+    try:
+        youtube = _google_service("youtube", token)
+        channels = youtube.channels().list(part="id", mine=True, maxResults=1).execute()
+        result["youtube_connected"] = bool(channels.get("items"))
+        if not result["youtube_connected"]:
+            result["youtube_error"] = "No YouTube channel is available for this Google account."
+    except Exception as exc:
+        result["youtube_error"] = _connection_error(exc)
+    return result
+
+
+def _connection_error(exc):
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    if status == 401:
+        return "Google authorization expired or was revoked. Reconnect Google."
+    if status == 403:
+        return "Google denied this API access. Check OAuth scopes and enabled APIs."
+    return "Google service could not be reached. Try again shortly."
+
 class DriveUploadSessionExpired(RuntimeError):
     """Drive resumable session expired and idempotency lookup found no object."""
 def drive_upload(token,path,name,folder_id=None):
