@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     model_config=SettingsConfigDict(env_file=".env",extra="ignore")
     app_env:str="production"
     app_secret_key:str=Field(min_length=24)
-    jwt_secret:str=Field(min_length=24)
+    jwt_secret:str=Field(min_length=32)
     jwt_expire_minutes:int=720
     login_rate_limit_attempts:int=5
     login_rate_limit_window_seconds:int=300
