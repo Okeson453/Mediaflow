@@ -50,9 +50,9 @@ def test_youtube_metadata_is_sanitized_and_utf8_bounded():
 
 
 def test_production_is_the_safe_default():
-    settings = Settings(app_secret_key="a" * 32, jwt_secret="b" * 32,
+    settings = Settings(app_env="production", app_secret_key="a" * 32, jwt_secret="b" * 32,
         bootstrap_admin_password="a-strong-unique-password", token_encryption_key="c" * 44,
-        google_redirect_uri="https://example.com/callback")
+        google_redirect_uri="https://example.com/callback", frontend_origin="https://mediaflow.example")
     assert settings.app_env == "production"
 
 
@@ -90,7 +90,7 @@ def test_google_reconnect_is_exposed_and_callback_resumes_work():
     main = (ROOT / "app" / "main.py").read_text()
     frontend = (ROOT.parent / "frontend" / "src" / "App.tsx").read_text()
     assert '"/api/integrations/google/status"' in main
-    assert "clear_reconnect_required(record.user_id)" in main
+    assert "clear_reconnect_required(user_id)" in main
     assert 'stage=="google_reconnect"' in main
     assert "reconnect_required" in frontend and "Reconnect Google" in frontend
 

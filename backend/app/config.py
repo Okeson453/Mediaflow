@@ -1,6 +1,8 @@
+import ipaddress
 from functools import lru_cache
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from urllib.parse import urlsplit
 
 
 def sqlalchemy_database_url(url: str) -> str:
@@ -116,6 +118,18 @@ class Settings(BaseSettings):
                 raise ValueError("TOKEN_ENCRYPTION_KEY is required in production for OAuth token storage")
             if not self.google_redirect_uri.startswith("https://"):
                 raise ValueError("GOOGLE_REDIRECT_URI must use HTTPS in production")
+            frontend = urlsplit(self.frontend_origin.strip())
+            frontend_host = (frontend.hostname or "").lower().rstrip(".")
+            try:
+                frontend_ip = ipaddress.ip_address(frontend_host)
+            except ValueError:
+                frontend_ip = None
+            if (frontend.scheme != "https" or not frontend_host or frontend.username or frontend.password or
+                frontend_host == "localhost" or frontend_host.endswith(".localhost") or
+                (frontend_ip is not None and not frontend_ip.is_global)):
+                raise ValueError("FRONTEND_ORIGIN must be a public, non-loopback HTTPS origin in production; localhost is not allowed")
+            if frontend.path not in {"", "/"} or frontend.query or frontend.fragment:
+                raise ValueError("FRONTEND_ORIGIN must contain only the public site origin")
         if self.allowed_user_emails and not self.shared_login_password:
             raise ValueError("SHARED_LOGIN_PASSWORD is required when ALLOWED_USER_EMAILS is configured")
         if self.shared_login_password and len(self.shared_login_password) < 12:
