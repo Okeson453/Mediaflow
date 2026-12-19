@@ -20,8 +20,6 @@ from .celery_app import celery
 from .tasks import process_job,approve_job,dispatch_scheduled,verify_segment_processing_task,update_job_publication_state
 from datetime import timedelta
 import json, time, asyncio
-import jwt
-from jwt import InvalidTokenError
 from concurrent.futures import ThreadPoolExecutor
 from redis import Redis
 from redis.exceptions import RedisError
@@ -391,19 +389,48 @@ def _analytics_snapshot(db:Session,u:User):
 def stats(db:Session=Depends(get_db),u:User=Depends(current_user)):
     return _analytics_snapshot(db,u)
 
+@app.post("/api/analytics/ws-ticket")
+def create_analytics_ws_ticket(u:User=Depends(current_user)):
+    """Issue a single-use, 30-second WebSocket ticket; never expose the app JWT in a URL."""
+    import hashlib, secrets
+    ticket=secrets.token_urlsafe(32)
+    key="mediaflow:ws-ticket:"+hashlib.sha256(ticket.encode()).hexdigest()
+    redis=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
+    try:
+        if not redis.set(key,u.id,nx=True,ex=30):
+            raise HTTPException(503,"Could not issue analytics connection ticket")
+    except RedisError:
+        raise HTTPException(503,"Analytics authentication is temporarily unavailable")
+    finally:
+        redis.close()
+    return {"ticket":ticket,"expires_in":30}
+
+
 @app.websocket("/api/analytics/ws")
 async def analytics_websocket(websocket:WebSocket):
-    token=websocket.query_params.get("token")
+    import hashlib
+    ticket=websocket.query_params.get("ticket")
     user=None
-    if token:
+    if ticket and len(ticket)<=256:
+        key="mediaflow:ws-ticket:"+hashlib.sha256(ticket.encode()).hexdigest()
+        redis=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
         try:
-            uid=jwt.decode(token,get_settings().jwt_secret,algorithms=["HS256"]).get("sub")
+            # GET + DEL in one Lua operation makes the ticket strictly single-use.
+            user_id=redis.eval(
+                "local v=redis.call('GET',KEYS[1]); if v then redis.call('DEL',KEYS[1]); end; return v",
+                1,key)
+        except RedisError:
+            await websocket.close(code=1013,reason="Authentication service unavailable")
+            return
+        finally:
+            redis.close()
+        if isinstance(user_id,bytes):
+            user_id=user_id.decode("utf-8","strict")
+        if user_id:
             with SessionLocal() as db:
-                user=db.get(User,uid) if uid else None
-        except InvalidTokenError:
-            user=None
+                user=db.get(User,user_id)
     if not user or not user.is_active:
-        await websocket.close(code=1008,reason="Invalid credentials")
+        await websocket.close(code=1008,reason="Invalid or expired connection ticket")
         return
     await websocket.accept()
     previous=None
@@ -458,16 +485,35 @@ def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
     return {"connected":connected,"oauth_connected":exists,**providers,"reconnect_required":bool(pause["reconnect_required"]),"publishing_paused":bool(pause["paused"]),"pause_reason":pause["reason"],"retry_after_seconds":pause["retry_after_seconds"]}
 
 @app.get("/api/integrations/google/callback")
-def google_callback(code:str,state:str,scope:str|None=None,db:Session=Depends(get_db)):
+def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
+                    scope:str|None=None,db:Session=Depends(get_db)):
     from google_auth_oauthlib.flow import Flow
     from .services.crypto import encrypt
-    record=db.get(OAuthState,state)
+    frontend=s.frontend_origin.rstrip("/")
+    if not state:
+        logger.warning("Google OAuth callback arrived without state")
+        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+    # Lock and consume state before exchanging the code. Concurrent/replayed callbacks
+    # cannot both redeem the same authorization response.
+    record=db.scalar(select(OAuthState).where(OAuthState.state==state).with_for_update())
     if not record or record.expires_at < datetime.now(timezone.utc):
-        if record: db.delete(record);db.commit()
-        raise HTTPException(400,"OAuth state is invalid or expired; reconnect your Google account")
+        if record:
+            db.delete(record)
+            db.commit()
+        logger.warning("Google OAuth callback rejected an invalid or expired state")
+        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
     user_id=record.user_id
+    db.delete(record)
+    db.commit()
+    if error:
+        logger.info("Google OAuth consent was not completed for user %s (provider error: %s)",user_id,error[:80])
+        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+    if not code:
+        logger.warning("Google OAuth callback contained neither a code nor a provider error for user %s",user_id)
+        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
     if not s.google_client_id or not s.google_client_secret:
-        raise HTTPException(503,"Google OAuth credentials are not configured")
+        logger.error("Google OAuth credentials are not configured")
+        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
     config={"web":{"client_id":s.google_client_id,"client_secret":s.google_client_secret,
       "auth_uri":"https://accounts.google.com/o/oauth2/auth",
       "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":[s.google_redirect_uri]}}
@@ -482,17 +528,28 @@ def google_callback(code:str,state:str,scope:str|None=None,db:Session=Depends(ge
     try:
         flow.fetch_token(code=code)
         credentials=flow.credentials
-        token_json=credentials.to_json()
+        # Google may omit refresh_token on a repeat authorization. Preserve the
+        # previously stored refresh token rather than replacing it with null.
         conn=db.scalar(select(OAuthConnection).where(
-          OAuthConnection.user_id==record.user_id,OAuthConnection.provider=="google"))
-        if conn: conn.encrypted_token=encrypt(token_json)
-        else: db.add(OAuthConnection(user_id=record.user_id,provider="google",encrypted_token=encrypt(token_json)))
-        db.delete(record);db.commit()
-    except Exception:
+            OAuthConnection.user_id==user_id,OAuthConnection.provider=="google").with_for_update())
+        token_data=json.loads(credentials.to_json())
+        if conn and not token_data.get("refresh_token"):
+            previous=json.loads(decrypt(conn.encrypted_token))
+            if previous.get("refresh_token"):
+                token_data["refresh_token"]=previous["refresh_token"]
+        token_json=json.dumps(token_data)
+        if conn:
+            conn.encrypted_token=encrypt(token_json)
+        else:
+            db.add(OAuthConnection(user_id=user_id,provider="google",encrypted_token=encrypt(token_json)))
+        db.commit()
+    except Exception as exc:
         db.rollback()
-        db.delete(record);db.commit()
-        logger.warning("Google OAuth callback failed for user %s",user_id,exc_info=True)
-        return RedirectResponse(url=s.frontend_origin.rstrip("/")+"/?google=error",status_code=303)
+        # Do not log exception text or traceback: OAuth libraries can include request
+        # details. The callback URL and authorization code must never enter logs.
+        logger.warning("Google OAuth token exchange or persistence failed for user %s (%s)",
+                       user_id,type(exc).__name__)
+        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
     from .publish_pause import clear_reconnect_required
     try:
         clear_reconnect_required(user_id)
@@ -500,9 +557,10 @@ def google_callback(code:str,state:str,scope:str|None=None,db:Session=Depends(ge
         for job in paused_jobs:
             process_job.delay(job.id)
         dispatch_scheduled.delay()
-    except Exception:
-        logger.warning("Google OAuth succeeded but job resume dispatch failed for user %s",user_id,exc_info=True)
-    return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=connected", status_code=303)
+    except Exception as exc:
+        logger.warning("Google OAuth succeeded but job resume dispatch failed for user %s (%s)",
+                       user_id,type(exc).__name__)
+    return RedirectResponse(url=frontend+"/?google=connected",status_code=303)
 
 
 @app.get("/api/videos/{jid}/segments",response_model=list[SegmentOut])
