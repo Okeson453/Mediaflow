@@ -17,13 +17,35 @@ def test_google_oauth_flow_does_not_inherit_environment_proxies():
     assert flow.oauth2session.trust_env is False
 
 
-def test_google_callback_scope_includes_existing_grants_returned_by_google():
+def test_google_callback_scope_matches_token_response_after_email_alias_normalization():
+    import json
+    from oauthlib.oauth2.rfc6749.parameters import parse_token_response
+
     flow = types.SimpleNamespace(oauth2session=types.SimpleNamespace(scope=["requested-scope"]))
-    granted = "requested-scope previously-granted-scope"
+    granted = (
+        "email https://www.googleapis.com/auth/drive.file "
+        "https://www.googleapis.com/auth/userinfo.email "
+        "https://www.googleapis.com/auth/youtube.readonly"
+    )
 
     apply_google_callback_scope(flow, granted)
 
-    assert flow.oauth2session.scope == ["requested-scope", "previously-granted-scope"]
+    assert flow.oauth2session.scope == [
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/drive.file",
+        "https://www.googleapis.com/auth/youtube.readonly",
+    ]
+    token_response = json.dumps({
+        "access_token": "dummy-token",
+        "token_type": "Bearer",
+        "scope": (
+            "https://www.googleapis.com/auth/userinfo.email "
+            "https://www.googleapis.com/auth/drive.file "
+            "https://www.googleapis.com/auth/youtube.readonly"
+        ),
+    })
+    parsed = parse_token_response(token_response, scope=flow.oauth2session.scope)
+    assert parsed["access_token"] == "dummy-token"
 
 
 def test_google_token_refresh_uses_no_proxy_requests_session(monkeypatch):

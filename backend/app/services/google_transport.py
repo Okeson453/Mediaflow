@@ -25,9 +25,17 @@ def apply_google_callback_scope(flow, granted_scope):
 
     With include_granted_scopes enabled, Google can return the user's existing
     grants in addition to the scopes requested by this authorization attempt.
+    Google may also report the legacy `email` alias in the front-channel callback
+    while the token response uses the canonical userinfo.email scope.
     """
     if granted_scope:
-        flow.oauth2session.scope = granted_scope.split()
+        normalized = []
+        for scope in granted_scope.split():
+            if scope == "email":
+                scope = "https://www.googleapis.com/auth/userinfo.email"
+            if scope not in normalized:
+                normalized.append(scope)
+        flow.oauth2session.scope = normalized
 
 
 def google_api_http(credentials):
