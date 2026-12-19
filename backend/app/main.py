@@ -618,6 +618,15 @@ def reject_one_segment(jid: str, sid: str, db: Session = Depends(get_db), u: Use
     return {"status": "rejected", "segment_id": segment.id}
 
 
+# Avoid stale app shells after deployments and OAuth redirects; hashed assets
+# remain cacheable, while the entry document must always be revalidated.
+@app.middleware("http")
+async def revalidate_frontend_entry(request:Request,call_next):
+    response=await call_next(request)
+    if request.url.path in {"/","/index.html"}:
+        response.headers["Cache-Control"]="no-cache, no-store, must-revalidate"
+    return response
+
 # The Railway API image also contains the production Vite build. Mount this
 # after every API route so /api/* (and /health) keep their normal precedence.
 _FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend_dist"
