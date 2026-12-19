@@ -488,7 +488,7 @@ def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
 def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
                     scope:str|None=None,db:Session=Depends(get_db)):
     from google_auth_oauthlib.flow import Flow
-    from .services.crypto import encrypt
+    from .services.crypto import encrypt,decrypt
     frontend=s.frontend_origin.rstrip("/")
     if not state:
         logger.warning("Google OAuth callback arrived without state")
