@@ -20,6 +20,16 @@ def disable_google_oauth_environment_proxy(flow):
     flow.oauth2session.trust_env = False
 
 
+def apply_google_callback_scope(flow, granted_scope):
+    """Match the token-response scope to Google's callback scope parameter.
+
+    With include_granted_scopes enabled, Google can return the user's existing
+    grants in addition to the scopes requested by this authorization attempt.
+    """
+    if granted_scope:
+        flow.oauth2session.scope = granted_scope.split()
+
+
 def google_api_http(credentials):
     """Build an authenticated Google API transport without environment proxies."""
     import httplib2

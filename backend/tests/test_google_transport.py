@@ -2,6 +2,7 @@ import sys
 import types
 
 from app.services.google_transport import (
+    apply_google_callback_scope,
     disable_google_oauth_environment_proxy,
     google_api_http,
     google_token_request,
@@ -14,6 +15,15 @@ def test_google_oauth_flow_does_not_inherit_environment_proxies():
     disable_google_oauth_environment_proxy(flow)
 
     assert flow.oauth2session.trust_env is False
+
+
+def test_google_callback_scope_includes_existing_grants_returned_by_google():
+    flow = types.SimpleNamespace(oauth2session=types.SimpleNamespace(scope=["requested-scope"]))
+    granted = "requested-scope previously-granted-scope"
+
+    apply_google_callback_scope(flow, granted)
+
+    assert flow.oauth2session.scope == ["requested-scope", "previously-granted-scope"]
 
 
 def test_google_token_refresh_uses_no_proxy_requests_session(monkeypatch):

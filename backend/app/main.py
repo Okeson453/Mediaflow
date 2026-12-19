@@ -447,7 +447,7 @@ def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
     return {"connected":connected,"reconnect_required":bool(pause["reconnect_required"]),"publishing_paused":bool(pause["paused"]),"pause_reason":pause["reason"],"retry_after_seconds":pause["retry_after_seconds"]}
 
 @app.get("/api/integrations/google/callback")
-def google_callback(code:str,state:str,db:Session=Depends(get_db)):
+def google_callback(code:str,state:str,scope:str|None=None,db:Session=Depends(get_db)):
     from google_auth_oauthlib.flow import Flow
     from .services.crypto import encrypt
     record=db.get(OAuthState,state)
@@ -461,8 +461,12 @@ def google_callback(code:str,state:str,db:Session=Depends(get_db)):
       "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":[s.google_redirect_uri]}}
     flow=Flow.from_client_config(config,scopes=google_oauth_scopes(),state=state)
     flow.redirect_uri=s.google_redirect_uri
-    from .services.google_transport import disable_google_oauth_environment_proxy
+    from .services.google_transport import (
+        apply_google_callback_scope,
+        disable_google_oauth_environment_proxy,
+    )
     disable_google_oauth_environment_proxy(flow)
+    apply_google_callback_scope(flow, scope)
     flow.fetch_token(code=code)
     credentials=flow.credentials
     token_json=credentials.to_json()
