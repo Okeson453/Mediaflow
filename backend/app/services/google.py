@@ -3,12 +3,17 @@ from googleapiclient.http import MediaFileUpload
 import hashlib
 import time
 from google.oauth2.credentials import Credentials
+from .google_transport import google_api_http
 CHUNK=8*1024*1024
+
+def _google_service(name, token):
+    credentials = Credentials.from_authorized_user_info(token)
+    return build(name, "v3", http=google_api_http(credentials), cache_discovery=False)
 
 class DriveUploadSessionExpired(RuntimeError):
     """Drive resumable session expired and idempotency lookup found no object."""
 def drive_upload(token,path,name,folder_id=None):
-    svc=build("drive","v3",credentials=Credentials.from_authorized_user_info(token),cache_discovery=False)
+    svc=_google_service("drive",token)
     body={"name":name,"mimeType":"video/mp4"}
     if folder_id: body["parents"]=[folder_id]
     req=svc.files().create(body=body,media_body=MediaFileUpload(path,mimetype="video/mp4",chunksize=CHUNK,resumable=True),fields="id,name,size,mimeType,md5Checksum")
@@ -27,7 +32,7 @@ class UploadSessionExpired(RuntimeError):
 
 def youtube_upload(token,path,metadata,visibility,thumbnail=None,resumable_uri=None,resumable_progress=0,on_resumable_progress=None,on_final_chunk=None):
     if visibility not in {"public","unlisted","private"}: raise ValueError("Invalid visibility")
-    yt=build("youtube","v3",credentials=Credentials.from_authorized_user_info(token),cache_discovery=False)
+    yt=_google_service("youtube",token)
     normalized = normalize_youtube_metadata(metadata, metadata.get("segment_number", 1), metadata.get("total_segments", 1), append_hashtags=True)
     title = _youtube_text(normalized["title"])[:100]
     desc = _youtube_text(normalized["description"], 4900)
@@ -115,7 +120,7 @@ def youtube_upload(token,path,metadata,visibility,thumbnail=None,resumable_uri=N
 
 
 def youtube_processing_status(token, video_id):
-    yt=build("youtube","v3",credentials=Credentials.from_authorized_user_info(token),cache_discovery=False)
+    yt=_google_service("youtube",token)
     response=yt.videos().list(part="status,processingDetails",id=video_id).execute()
     items=response.get("items",[])
     if not items:
@@ -129,16 +134,16 @@ def youtube_processing_status(token, video_id):
 
 
 def youtube_set_thumbnail(token, video_id, thumbnail):
-    yt=build("youtube","v3",credentials=Credentials.from_authorized_user_info(token),cache_discovery=False)
+    yt=_google_service("youtube",token)
     return yt.thumbnails().set(videoId=video_id,media_body=MediaFileUpload(thumbnail,mimetype="image/jpeg")).execute()
 
 def drive_create_folder(token,name,parent_id=None):
-    svc=build("drive","v3",credentials=Credentials.from_authorized_user_info(token),cache_discovery=False)
+    svc=_google_service("drive",token)
     body={"name":name,"mimeType":"application/vnd.google-apps.folder"}
     if parent_id: body["parents"]=[parent_id]
     return svc.files().create(body=body,fields="id,name,mimeType").execute()
 def drive_upload_file(token,path,name,parent_id,mime_type,idempotency_key=None,on_progress=None,resumable_uri=None,resumable_progress=0,on_resumable_progress=None):
-    svc=build("drive","v3",credentials=Credentials.from_authorized_user_info(token),cache_discovery=False)
+    svc=_google_service("drive",token)
     # A task can be killed after Drive accepts bytes but before the database commit.
     # appProperties let the retry discover and verify the same remote object.
     if idempotency_key:
@@ -235,7 +240,7 @@ def drive_upload_file(token,path,name,parent_id,mime_type,idempotency_key=None,o
 
 
 def drive_get_or_create_folder(token,name,parent_id=None):
-    svc=build("drive","v3",credentials=Credentials.from_authorized_user_info(token),cache_discovery=False)
+    svc=_google_service("drive",token)
     safe_name=name.replace("\\", "\\\\").replace("'", "\\'")
     query=f"name='{safe_name}' and mimeType='application/vnd.google-apps.folder' and trashed=false"
     if parent_id: query += f" and '{parent_id}' in parents"

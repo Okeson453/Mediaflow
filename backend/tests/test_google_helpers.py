@@ -62,6 +62,7 @@ def test_youtube_insert_uses_canonical_metadata_and_kids_declaration(monkeypatch
         def videos(self): return Videos()
 
     monkeypatch.setattr(google_service, "build", lambda *a, **k: YouTube())
+    monkeypatch.setattr(google_service, "google_api_http", lambda credentials: object())
     monkeypatch.setattr(google_service, "MediaFileUpload", lambda *a, **k: object())
     class Settings:
         youtube_processing_timeout_seconds = 1

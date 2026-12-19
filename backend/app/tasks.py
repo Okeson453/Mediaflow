@@ -139,14 +139,14 @@ def google_token(db, user_id):
         set_reconnect_required(user_id, "Connect or reconnect Google before Drive archiving and YouTube publishing")
         raise GoogleReconnectRequired("Connect Google before Drive archiving and YouTube publishing")
     from google.oauth2.credentials import Credentials
-    from google.auth.transport.requests import Request
     credentials = Credentials.from_authorized_user_info(json.loads(decrypt(conn.encrypted_token)))
     if credentials.expired:
         if not credentials.refresh_token:
             set_reconnect_required(user_id, "Google authorization expired without a refresh token; reconnect Google")
             raise GoogleReconnectRequired("Google authorization expired without a refresh token; reconnect Google")
         try:
-            credentials.refresh(Request())
+            from .services.google_transport import google_token_request
+            credentials.refresh(google_token_request())
         except Exception as exc:
             if "invalid_grant" in str(exc).lower() or "token has been expired or revoked" in str(exc).lower():
                 set_reconnect_required(user_id, "Google authorization expired or was revoked; reconnect Google to resume publishing")

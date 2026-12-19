@@ -461,6 +461,8 @@ def google_callback(code:str,state:str,db:Session=Depends(get_db)):
       "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":[s.google_redirect_uri]}}
     flow=Flow.from_client_config(config,scopes=google_oauth_scopes(),state=state)
     flow.redirect_uri=s.google_redirect_uri
+    from .services.google_transport import disable_google_oauth_environment_proxy
+    disable_google_oauth_environment_proxy(flow)
     flow.fetch_token(code=code)
     credentials=flow.credentials
     token_json=credentials.to_json()

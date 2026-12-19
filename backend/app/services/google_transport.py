@@ -1,0 +1,29 @@
+"""Google OAuth transport helpers that avoid broken ambient egress proxies."""
+
+
+def google_token_request():
+    """Build a Google auth Request isolated from HTTP(S)_PROXY environment vars.
+
+    Mediaflow's controlled source-download egress proxy is configured separately
+    and remains in use by the downloader and Facebook URL resolver.
+    """
+    import requests
+    from google.auth.transport.requests import Request
+
+    session = requests.Session()
+    session.trust_env = False
+    return Request(session=session)
+
+
+def disable_google_oauth_environment_proxy(flow):
+    """Prevent requests-oauthlib token exchange from inheriting proxy variables."""
+    flow.oauth2session.trust_env = False
+
+
+def google_api_http(credentials):
+    """Build an authenticated Google API transport without environment proxies."""
+    import httplib2
+    from google_auth_httplib2 import AuthorizedHttp
+
+    direct_http = httplib2.Http(proxy_info=None)
+    return AuthorizedHttp(credentials, http=direct_http)
