@@ -92,7 +92,7 @@ The complete variable template is in [`deploy/railway-variables.example`](deploy
 ```env
 APP_ENV=production
 APP_SECRET_KEY=<unique-secret-at-least-24-characters>
-JWT_SECRET=<different-secret-at-least-24-characters>
+JWT_SECRET=<different-secret-at-least-32-bytes>
 BOOTSTRAP_ADMIN_EMAIL=admin@example.com
 BOOTSTRAP_ADMIN_PASSWORD=<strong-password>
 TOKEN_ENCRYPTION_KEY=<Fernet-key>
