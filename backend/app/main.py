@@ -489,10 +489,9 @@ def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
                     scope:str|None=None,db:Session=Depends(get_db)):
     from google_auth_oauthlib.flow import Flow
     from .services.crypto import encrypt,decrypt
-    frontend=s.frontend_origin.rstrip("/")
     if not state:
         logger.warning("Google OAuth callback arrived without state")
-        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+        return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=error",status_code=303)
     # Lock and consume state before exchanging the code. Concurrent/replayed callbacks
     # cannot both redeem the same authorization response.
     record=db.scalar(select(OAuthState).where(OAuthState.state==state).with_for_update())
@@ -501,19 +500,19 @@ def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
             db.delete(record)
             db.commit()
         logger.warning("Google OAuth callback rejected an invalid or expired state")
-        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+        return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=error",status_code=303)
     user_id=record.user_id
     db.delete(record)
     db.commit()
     if error:
         logger.info("Google OAuth consent was not completed for user %s (provider error: %s)",user_id,error[:80])
-        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+        return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=error",status_code=303)
     if not code:
         logger.warning("Google OAuth callback contained neither a code nor a provider error for user %s",user_id)
-        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+        return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=error",status_code=303)
     if not s.google_client_id or not s.google_client_secret:
         logger.error("Google OAuth credentials are not configured")
-        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+        return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=error",status_code=303)
     config={"web":{"client_id":s.google_client_id,"client_secret":s.google_client_secret,
       "auth_uri":"https://accounts.google.com/o/oauth2/auth",
       "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":[s.google_redirect_uri]}}
@@ -549,7 +548,7 @@ def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
         # details. The callback URL and authorization code must never enter logs.
         logger.warning("Google OAuth token exchange or persistence failed for user %s (%s)",
                        user_id,type(exc).__name__)
-        return RedirectResponse(url=frontend+"/?google=error",status_code=303)
+        return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=error",status_code=303)
     from .publish_pause import clear_reconnect_required
     try:
         clear_reconnect_required(user_id)
@@ -560,7 +559,7 @@ def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
     except Exception as exc:
         logger.warning("Google OAuth succeeded but job resume dispatch failed for user %s (%s)",
                        user_id,type(exc).__name__)
-    return RedirectResponse(url=frontend+"/?google=connected",status_code=303)
+    return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=connected",status_code=303)
 
 
 @app.get("/api/videos/{jid}/segments",response_model=list[SegmentOut])
