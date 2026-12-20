@@ -182,7 +182,7 @@ def test_google_oauth_callback_consumes_state_and_handles_denial_without_code():
     assert 'if error:' in callback
     assert 'logger.warning("Google OAuth token exchange or persistence failed' in callback
     assert "exc_info=True" not in callback
-    assert 'if not token_data.get("refresh_token")' in callback
+    assert 'if conn and not token_data.get("refresh_token")' in callback
 
 
 def test_railway_api_command_disables_raw_url_access_logging():
