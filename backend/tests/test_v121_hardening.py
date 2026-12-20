@@ -185,6 +185,15 @@ def test_google_oauth_callback_consumes_state_and_handles_denial_without_code():
     assert 'if conn and not token_data.get("refresh_token")' in callback
 
 
+def test_google_status_verification_failure_binds_exception_before_logging():
+    main = (ROOT / "app" / "main.py").read_text()
+    start = main.index('@app.get("/api/integrations/google/status")')
+    end = main.index('@app.get("/api/integrations/google/callback")', start)
+    status = main[start:end]
+    assert "except Exception as exc:" in status
+    assert "type(exc).__name__" in status
+
+
 def test_railway_api_command_disables_raw_url_access_logging():
     dockerfile = (ROOT / "Dockerfile.railway").read_text()
     docs = (ROOT.parent / "deploy" / "railway-services.md").read_text()

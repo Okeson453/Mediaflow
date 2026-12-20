@@ -14,7 +14,8 @@ from .db import get_db,SessionLocal
 from .models import User,VideoJob,VideoSegment,JobLog,Status,AppSetting,OAuthState,OAuthConnection
 from .schemas import Submit,JobOut,SegmentOut,CalendarItemOut,SegmentMetadata,SegmentSchedule,ClippingConfig,WorkflowDefaults,UnconfirmedResolution
 from .youtube_metadata import normalize_youtube_metadata
-from .security import hash_password,verify_password,token_for,current_user
+from .security import hash_password,verify_password,token_for,current_user,is_email_allowed,normalize_email
+from .accounts import sync_configured_accounts
 from .services.urls import validate_url,url_hash,resolve_host_bounded,resolve_fb_watch_video_url
 from .celery_app import celery
 from .tasks import process_job,approve_job,dispatch_scheduled,verify_segment_processing_task,update_job_publication_state
@@ -41,21 +42,7 @@ async def lifespan(app: FastAPI):
     # Schema lifecycle is managed by Alembic before the API starts.
     Path(s.media_root).mkdir(parents=True,exist_ok=True)
     with SessionLocal() as db:
-        accounts = []
-        if s.bootstrap_admin_password:
-            accounts.append((s.bootstrap_admin_email, s.bootstrap_admin_password))
-        if s.allowed_user_emails:
-            accounts.extend((email.strip(), s.shared_login_password) for email in s.allowed_user_emails.split(",") if email.strip())
-        changed = False
-        for email, password in accounts:
-            normalized_email = email.strip().lower()
-            if not normalized_email or not password:
-                continue
-            if not db.scalar(select(User).where(User.email == normalized_email)):
-                db.add(User(email=normalized_email, password_hash=hash_password(password)))
-                changed = True
-        if changed:
-            db.commit()
+        sync_configured_accounts(db,s)
     yield
 
 app=FastAPI(title="MediaFlow Automation",version="1.2.9",lifespan=lifespan)
@@ -113,7 +100,8 @@ def health(db:Session=Depends(get_db)):
 @app.post("/api/auth/login")
 def login(request:Request,form:OAuth2PasswordRequestForm=Depends(),db:Session=Depends(get_db)):
     client_ip=request.client.host if request.client else "unknown"
-    key="mediaflow:login:"+__import__("hashlib").sha256(f"{client_ip}:{form.username.lower()}".encode()).hexdigest()
+    normalized_email=normalize_email(form.username)
+    key="mediaflow:login:"+__import__("hashlib").sha256(f"{client_ip}:{normalized_email}".encode()).hexdigest()
     redis=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
     try:
         attempts=redis.incr(key)
@@ -123,9 +111,8 @@ def login(request:Request,form:OAuth2PasswordRequestForm=Depends(),db:Session=De
     except RedisError:
         raise HTTPException(503,"Authentication rate limiter is unavailable")
     finally: redis.close()
-    normalized_email = form.username.strip().lower()
     u=db.scalar(select(User).where(User.email==normalized_email))
-    if not u or not verify_password(form.password,u.password_hash): raise HTTPException(401,"Invalid login")
+    if not is_email_allowed(normalized_email,s) or not u or not u.is_active or not verify_password(form.password,u.password_hash): raise HTTPException(401,"Invalid login")
     # Successful authentication clears accumulated failed-attempt budget.
     try:
         redis=Redis.from_url(s.redis_url,socket_connect_timeout=2,socket_timeout=2)
@@ -476,7 +463,7 @@ def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
             from .tasks import google_token
             from .services.google import verify_google_services
             providers=verify_google_services(google_token(db,u.id))
-        except Exception:
+        except Exception as exc:
             logger.warning("Google connection verification failed for user %s (%s)",u.id,type(exc).__name__)
             providers["drive_error"]="Google credentials could not be refreshed. Reconnect Google and try again."
             providers["youtube_error"]="Google credentials could not be refreshed. Reconnect Google and try again."

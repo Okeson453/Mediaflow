@@ -35,7 +35,7 @@ The Worker runs separate `media` and `publish` Celery consumers in one container
 
 ## User accounts and isolation
 
-Set `ALLOWED_USER_EMAILS` to a comma-separated list of approved email addresses and set `SHARED_LOGIN_PASSWORD`. On startup, MediaFlow provisions a separate user record for every listed email. Users sign in with their own email and the shared password.
+Set `ALLOWED_USER_EMAILS` to a comma-separated list of approved email addresses and set `SHARED_LOGIN_PASSWORD`. On startup, MediaFlow provisions or reactivates a separate user record for every listed email and synchronizes those accounts to the configured shared password. Removing an address deactivates that account; sign-in and already-issued sessions are both rejected until the address is allowlisted again. The bootstrap administrator remains separately controlled by `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`.
 
 Each user receives a separate database identity and media namespace:
 
