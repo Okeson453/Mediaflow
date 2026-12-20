@@ -529,6 +529,9 @@ def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
         credentials=flow.credentials
         # Google may omit refresh_token on a repeat authorization. Preserve the
         # previously stored refresh token rather than replacing it with null.
+        # Serialize multiple independent consent windows for the same account,
+        # including the first connection where no OAuthConnection row exists yet.
+        db.scalar(select(User).where(User.id==user_id).with_for_update())
         conn=db.scalar(select(OAuthConnection).where(
             OAuthConnection.user_id==user_id,OAuthConnection.provider=="google").with_for_update())
         token_data=json.loads(credentials.to_json())
