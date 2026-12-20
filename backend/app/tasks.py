@@ -132,7 +132,7 @@ def log(db, job, stage, message):
 
 
 def google_token(db, user_id):
-    """Return a current Google OAuth token and persist refreshed credentials."""
+    """Return a current Google OAuth token; serialize refreshes with a database row lock."""
     conn = db.scalar(select(OAuthConnection).where(
         OAuthConnection.user_id == user_id, OAuthConnection.provider == "google"))
     if not conn:
@@ -141,18 +141,31 @@ def google_token(db, user_id):
     from google.oauth2.credentials import Credentials
     credentials = Credentials.from_authorized_user_info(json.loads(decrypt(conn.encrypted_token)))
     if credentials.expired:
-        if not credentials.refresh_token:
-            set_reconnect_required(user_id, "Google authorization expired without a refresh token; reconnect Google")
-            raise GoogleReconnectRequired("Google authorization expired without a refresh token; reconnect Google")
-        try:
-            from .services.google_transport import google_token_request
-            credentials.refresh(google_token_request())
-        except Exception as exc:
-            if "invalid_grant" in str(exc).lower() or "token has been expired or revoked" in str(exc).lower():
-                set_reconnect_required(user_id, "Google authorization expired or was revoked; reconnect Google to resume publishing")
-                raise GoogleReconnectRequired("Google authorization must be reconnected") from exc
-            raise
-        conn.encrypted_token = encrypt(credentials.to_json())
+        # Multiple API/worker processes can observe the same expired access token.
+        # Lock and reload the row so only one process refreshes the stored refresh token.
+        conn = db.scalar(select(OAuthConnection).where(
+            OAuthConnection.user_id == user_id, OAuthConnection.provider == "google"
+        ).with_for_update().execution_options(populate_existing=True))
+        if not conn:
+            db.rollback()
+            set_reconnect_required(user_id, "Google authorization was removed; reconnect Google")
+            raise GoogleReconnectRequired("Google authorization must be reconnected")
+        credentials = Credentials.from_authorized_user_info(json.loads(decrypt(conn.encrypted_token)))
+        if credentials.expired:
+            if not credentials.refresh_token:
+                db.rollback()
+                set_reconnect_required(user_id, "Google authorization expired without a refresh token; reconnect Google")
+                raise GoogleReconnectRequired("Google authorization expired without a refresh token; reconnect Google")
+            try:
+                from .services.google_transport import google_token_request
+                credentials.refresh(google_token_request())
+            except Exception as exc:
+                db.rollback()
+                if "invalid_grant" in str(exc).lower() or "token has been expired or revoked" in str(exc).lower():
+                    set_reconnect_required(user_id, "Google authorization expired or was revoked; reconnect Google to resume publishing")
+                    raise GoogleReconnectRequired("Google authorization must be reconnected") from exc
+                raise
+            conn.encrypted_token = encrypt(credentials.to_json())
         db.commit()
     return json.loads(credentials.to_json())
 

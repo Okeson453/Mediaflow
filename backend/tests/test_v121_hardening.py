@@ -149,3 +149,55 @@ def test_transient_network_failures_do_not_immediately_global_pause():
     assert '"upload_retry"]' in tasks
     assert 'has_failed = any(s.processing_status == "processing_failed"' in tasks
     assert '"thumbnail_retry"} for s in all_segments)' in tasks
+
+
+def test_jwt_signing_secret_meets_hs256_minimum():
+    with pytest.raises(ValidationError):
+        _settings(jwt_secret="b" * 31)
+    assert _settings(jwt_secret="b" * 32).jwt_secret == "b" * 32
+
+
+def test_analytics_websocket_uses_single_use_ticket_not_application_jwt():
+    main = (ROOT / "app" / "main.py").read_text()
+    frontend = (ROOT.parent / "frontend" / "src" / "App.tsx").read_text()
+    assert '@app.post("/api/analytics/ws-ticket")' in main
+    assert 'redis.set(key,u.id,nx=True,ex=30)' in main
+    assert "redis.call('GET',KEYS[1])" in main and "redis.call('DEL',KEYS[1])" in main
+    assert '@app.websocket("/api/analytics/ws")' in main
+    assert 'websocket.query_params.get("token")' not in main
+    assert "/api/analytics/ws-ticket" in frontend
+    assert "/api/analytics/ws?ticket=" in frontend
+    assert "/api/analytics/ws?token=" not in frontend
+
+
+def test_google_oauth_callback_consumes_state_and_handles_denial_without_code():
+    main = (ROOT / "app" / "main.py").read_text()
+    start = main.index('@app.get("/api/integrations/google/callback")')
+    end = main.index('@app.get("/api/videos/{jid}/segments"', start)
+    callback = main[start:end]
+    assert "code:str|None=None" in callback
+    assert "error:str|None=None" in callback
+    assert ".with_for_update()" in callback
+    assert callback.index("db.delete(record)") < callback.index("flow.fetch_token(code=code)")
+    assert 'if error:' in callback
+    assert 'logger.warning("Google OAuth token exchange or persistence failed' in callback
+    assert "exc_info=True" not in callback
+    assert 'if conn and not token_data.get("refresh_token")' in callback
+
+
+def test_railway_api_command_disables_raw_url_access_logging():
+    dockerfile = (ROOT / "Dockerfile.railway").read_text()
+    docs = (ROOT.parent / "deploy" / "railway-services.md").read_text()
+    assert "--no-access-log" in dockerfile
+    assert "--no-access-log" in docs
+
+
+def test_google_refresh_reloads_connection_under_row_lock():
+    tasks = (ROOT / "app" / "tasks.py").read_text()
+    start = tasks.index("def google_token(")
+    end = tasks.index("\n\ndef create_or_get_drive_folder", start)
+    refresh = tasks[start:end]
+    assert ".with_for_update()" in refresh
+    assert ".execution_options(populate_existing=True)" in refresh
+    assert "credentials.refresh(google_token_request())" in refresh
+    assert "db.rollback()" in refresh

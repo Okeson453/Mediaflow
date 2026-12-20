@@ -2,7 +2,7 @@
 
 Create three backend services using repository root as build context and `backend/Dockerfile.railway`. The API image builds the React frontend during Docker build and serves it from the same FastAPI origin, so **do not create or deploy a separate frontend service on Railway**.
 
-- **API:** keep the Dockerfile command. It runs Alembic then Uvicorn and serves the dashboard at `/`. Frontend API calls use same-origin `/api/*` paths. The application reads the named `CLIENT_IP_HEADER` (set to `X-Real-IP` on Railway) overwritten by Railway ingress; it does not trust wildcard forwarded-header chains. Set Railway's service healthcheck path to `/health` **on the API service only** (timeout 120 seconds).
+- **API:** run `sh -c 'alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --no-access-log'`. Access logging is disabled because Uvicorn includes raw query strings in access records; OAuth authorization codes and WebSocket tickets must never be logged. The API runs Alembic then Uvicorn and serves the dashboard at `/`. Frontend API calls use same-origin `/api/*` paths. The application reads the named `CLIENT_IP_HEADER` (set to `X-Real-IP` on Railway) overwritten by Railway ingress; it does not trust wildcard forwarded-header chains. Set Railway's service healthcheck path to `/health` **on the API service only** (timeout 120 seconds).
 - **Worker:** run `/usr/local/bin/worker-entrypoint.sh`. It starts two Celery consumers in the same container: `media` queue (one worker) and `publish` queue (two workers). Both processes share the same mounted `/data/media` volume. Do not split these consumers into separate Railway services unless both can mount the exact same shared filesystem; Railway service-local volumes are not shared.
 - **Scheduler:** `celery -A app.celery_app.celery beat --loglevel=INFO`
 
@@ -20,7 +20,7 @@ The worker reconnects indefinitely while Redis is unavailable, acknowledges task
 
 ## Railway variables: paste into Raw Editor
 
-The API, Worker, and Scheduler must receive the same shared backend variables. The attached deployment log showed the API failing during Alembic startup because `APP_SECRET_KEY` and `JWT_SECRET` were missing. Both are mandatory in production, as are `BOOTSTRAP_ADMIN_PASSWORD`, `TOKEN_ENCRYPTION_KEY`, an HTTPS `GOOGLE_REDIRECT_URI`, and `YTDLP_EGRESS_PROXY`.
+The API, Worker, and Scheduler must receive the same shared backend variables. Never print or log OAuth callback query strings, authorization codes, access tokens, refresh tokens, WebSocket bearer tokens, or short-lived WebSocket tickets. The API issues 30-second single-use analytics WebSocket tickets; the long-lived application JWT is sent only in the HTTPS Authorization header. The attached deployment log showed the API failing during Alembic startup because `APP_SECRET_KEY` and `JWT_SECRET` were missing. Both are mandatory in production, as are `BOOTSTRAP_ADMIN_PASSWORD`, `TOKEN_ENCRYPTION_KEY`, an HTTPS `GOOGLE_REDIRECT_URI`, and `YTDLP_EGRESS_PROXY`.
 
 Use [`deploy/railway-variables.example`](./railway-variables.example) as the copy-ready template. Replace every value in angle brackets before deploying, and do not commit the completed values to GitHub. For Railway service references, use the exact names of your PostgreSQL and Redis services, for example:
 
@@ -35,7 +35,7 @@ Set these variables on **API**, **Worker**, and **Scheduler**:
 |---|---|
 | `APP_ENV` | `production` |
 | `APP_SECRET_KEY` | Unique random value, at least 24 characters |
-| `JWT_SECRET` | Different unique random value, at least 24 characters |
+| `JWT_SECRET` | Different unique random value, at least 32 bytes (HS256); rotating it invalidates all existing application sessions |
 | `BOOTSTRAP_ADMIN_EMAIL` | Initial administrator email |
 | `BOOTSTRAP_ADMIN_PASSWORD` | Strong non-placeholder password |
 | `TOKEN_ENCRYPTION_KEY` | Fernet key for OAuth token storage |
