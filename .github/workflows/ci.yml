@@ -15,7 +15,6 @@ jobs:
       APP_ENV: development
       APP_SECRET_KEY: ci-app-secret-key-0123456789-abcdef
       JWT_SECRET: ci-jwt-secret-key-0123456789-abcdef
-      BOOTSTRAP_ADMIN_PASSWORD: ci-bootstrap-password
       TOKEN_ENCRYPTION_KEY: MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=
       DATABASE_URL: sqlite:////tmp/mediaflow-ci.db
       REDIS_URL: redis://127.0.0.1:6379/0
