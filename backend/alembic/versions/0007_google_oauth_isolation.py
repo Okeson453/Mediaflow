@@ -14,7 +14,9 @@ def upgrade():
     for row in rows:
         key="google_disabled:"+row[0]+":youtube"
         exists=bind.execute(sa.text("SELECT key FROM app_settings WHERE key=:key"),{"key":key}).first()
-        if not exists:
+        if exists:
+            bind.execute(sa.text("UPDATE app_settings SET value='true' WHERE key=:key"),{"key":key})
+        else:
             bind.execute(sa.text("INSERT INTO app_settings (key,value) VALUES (:key,'true')"),{"key":key})
 
 def downgrade():
