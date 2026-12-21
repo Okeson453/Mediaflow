@@ -195,9 +195,9 @@ def test_google_status_verification_failure_binds_exception_before_logging():
 
 
 def test_railway_api_command_disables_raw_url_access_logging():
-    dockerfile = (ROOT / "Dockerfile.railway").read_text()
+    runtime = (ROOT / "app-entrypoint.sh").read_text()
     docs = (ROOT.parent / "deploy" / "railway-services.md").read_text()
-    assert "--no-access-log" in dockerfile
+    assert "--no-access-log" in runtime
     assert "--no-access-log" in docs
 
 
