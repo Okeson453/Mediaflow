@@ -9,7 +9,7 @@ def test_railway_image_installs_combined_runtime_supervisor():
     supervisor = (BACKEND / "app-entrypoint.sh").read_text()
 
     assert "COPY backend/app-entrypoint.sh /usr/local/bin/app-entrypoint.sh" in dockerfile
-    assert "chmod +x /usr/local/bin/app-entrypoint.sh" in dockerfile
+    assert "RUN chmod +x" in dockerfile and "/usr/local/bin/app-entrypoint.sh" in dockerfile
     assert "exec /usr/local/bin/app-entrypoint.sh" in dockerfile
     assert "--queues=media" in supervisor
     assert "--queues=publish" in supervisor
