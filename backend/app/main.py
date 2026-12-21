@@ -63,11 +63,18 @@ async def apply_named_edge_client_ip(request: Request, call_next):
             pass
     return await call_next(request)
 
-def google_oauth_scopes():
+def google_oauth_scopes(service: str = "all"):
     drive_scope = ("https://www.googleapis.com/auth/drive" if s.google_drive_full_access
                    else "https://www.googleapis.com/auth/drive.file")
+    if service == "drive":
+        return [drive_scope]
+    if service == "youtube":
+        return ["https://www.googleapis.com/auth/youtube.upload",
+                "https://www.googleapis.com/auth/youtube.readonly",
+                "https://www.googleapis.com/auth/yt-analytics.readonly"]
     return [drive_scope, "https://www.googleapis.com/auth/youtube.upload",
-            "https://www.googleapis.com/auth/youtube.readonly"]
+            "https://www.googleapis.com/auth/youtube.readonly",
+            "https://www.googleapis.com/auth/yt-analytics.readonly"]
 app.add_middleware(CORSMiddleware,allow_origins=[s.frontend_origin],allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
 @app.get("/metrics", include_in_schema=False)
 def metrics(request:Request):
@@ -439,14 +446,16 @@ def logs(jid:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
     return db.scalars(select(JobLog).where(JobLog.job_id==jid).order_by(JobLog.created_at)).all()
 
 @app.get("/api/integrations/google/connect")
-def google_connect(db:Session=Depends(get_db),u:User=Depends(current_user)):
+def google_connect(service:str="all",db:Session=Depends(get_db),u:User=Depends(current_user)):
     from google_auth_oauthlib.flow import Flow
     if not s.google_client_id or not s.google_client_secret:
         raise HTTPException(503,"Google OAuth credentials are not configured")
+    if service not in {"drive", "youtube", "all"}:
+        raise HTTPException(422,"Unknown Google service")
     config={"web":{"client_id":s.google_client_id,"client_secret":s.google_client_secret,
       "auth_uri":"https://accounts.google.com/o/oauth2/auth",
       "token_uri":"https://oauth2.googleapis.com/token","redirect_uris":[s.google_redirect_uri]}}
-    flow=Flow.from_client_config(config,scopes=google_oauth_scopes())
+    flow=Flow.from_client_config(config,scopes=google_oauth_scopes(service))
     flow.redirect_uri=s.google_redirect_uri
     url,state=flow.authorization_url(access_type="offline",include_granted_scopes="true",prompt="consent")
     db.add(OAuthState(state=state,user_id=u.id,expires_at=datetime.now(timezone.utc)+timedelta(minutes=10)))
@@ -461,12 +470,17 @@ def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
     if exists:
         try:
             from .tasks import google_token
-            from .services.google import verify_google_services
-            providers=verify_google_services(google_token(db,u.id))
+            from .services.google import verify_google_services, google_destination_details
+            token=google_token(db,u.id)
+            providers=verify_google_services(token)
+            providers.update(google_destination_details(token,s.google_drive_folder_id))
         except Exception as exc:
             logger.warning("Google connection verification failed for user %s (%s)",u.id,type(exc).__name__)
-            providers["drive_error"]="Google credentials could not be refreshed. Reconnect Google and try again."
-            providers["youtube_error"]="Google credentials could not be refreshed. Reconnect Google and try again."
+            providers["drive_error"]="Google credentials could not be refreshed. Reconnect Drive and try again."
+            providers["youtube_error"]="Google credentials could not be refreshed. Reconnect YouTube and try again."
+    else:
+        providers.update({"drive_folder_name":None,"drive_folder_url":None,"youtube_channel_name":None,
+                          "youtube_channel_id":None,"analytics_connected":False,"analytics_error":None})
     pause = publish_pause_status(u.id)
     connected=bool(providers["drive_connected"] and providers["youtube_connected"])
     return {"connected":connected,"oauth_connected":exists,**providers,"reconnect_required":bool(pause["reconnect_required"]),"publishing_paused":bool(pause["paused"]),"pause_reason":pause["reason"],"retry_after_seconds":pause["retry_after_seconds"]}
