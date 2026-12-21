@@ -459,28 +459,56 @@ def google_connect(service:str="all",db:Session=Depends(get_db),u:User=Depends(c
     flow.redirect_uri=s.google_redirect_uri
     url,state=flow.authorization_url(access_type="offline",include_granted_scopes="true",prompt="consent")
     db.add(OAuthState(state=state,user_id=u.id,expires_at=datetime.now(timezone.utc)+timedelta(minutes=10)))
+    db.merge(AppSetting(key="google_oauth_service:"+state,value=service))
     db.commit()
     return {"authorization_url":url}
+
+@app.post("/api/integrations/google/{service}/disconnect")
+def google_disconnect(service:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
+    if service not in {"drive","youtube"}:
+        raise HTTPException(404,"Unknown Google integration")
+    # Workspace unlink only: Drive and YouTube currently share one Google OAuth token.
+    db.merge(AppSetting(key="google_disabled:"+u.id+":"+service,value="true"))
+    db.commit()
+    return {"disconnected":True,"service":service,"scope":"workspace"}
 
 @app.get("/api/integrations/google/status")
 def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
     from .publish_pause import publish_pause_status
     exists = db.scalar(select(OAuthConnection.id).where(OAuthConnection.user_id==u.id,OAuthConnection.provider=="google")) is not None
-    providers={"drive_connected":False,"youtube_connected":False,"drive_error":None,"youtube_error":None}
+    drive_disabled=db.get(AppSetting,"google_disabled:"+u.id+":drive")
+    youtube_disabled=db.get(AppSetting,"google_disabled:"+u.id+":youtube")
+    providers={"drive_connected":False,"youtube_connected":False,"drive_error":None,"youtube_error":None,
+               "drive_folder_name":None,"drive_folder_url":None,"youtube_channel_name":None,
+               "youtube_channel_id":None,"analytics_connected":False,"analytics_error":None}
     if exists:
         try:
-            from .tasks import google_token
+            from .services.crypto import decrypt
             from .services.google import verify_google_services, google_destination_details
-            token=google_token(db,u.id)
-            providers=verify_google_services(token)
-            providers.update(google_destination_details(token,s.google_drive_folder_id))
+            conn=db.scalar(select(OAuthConnection).where(OAuthConnection.user_id==u.id,OAuthConnection.provider=="google"))
+            token_data=json.loads(decrypt(conn.encrypted_token))
+            verified=verify_google_services(token_data)
+            details=google_destination_details(token_data,s.google_drive_folder_id)
+            if not drive_disabled or drive_disabled.value!="true":
+                providers["drive_connected"]=verified["drive_connected"]
+                providers["drive_error"]=verified["drive_error"]
+                providers["drive_folder_name"]=details["drive_folder_name"]
+                providers["drive_folder_url"]=details["drive_folder_url"]
+            if not youtube_disabled or youtube_disabled.value!="true":
+                providers["youtube_connected"]=verified["youtube_connected"]
+                providers["youtube_error"]=verified["youtube_error"]
+                providers["youtube_channel_name"]=details["youtube_channel_name"]
+                providers["youtube_channel_id"]=details["youtube_channel_id"]
+                providers["analytics_connected"]=details["analytics_connected"]
+                providers["analytics_error"]=details["analytics_error"]
         except Exception as exc:
             logger.warning("Google connection verification failed for user %s (%s)",u.id,type(exc).__name__)
-            providers["drive_error"]="Google credentials could not be refreshed. Reconnect Drive and try again."
-            providers["youtube_error"]="Google credentials could not be refreshed. Reconnect YouTube and try again."
-    else:
-        providers.update({"drive_folder_name":None,"drive_folder_url":None,"youtube_channel_name":None,
-                          "youtube_channel_id":None,"analytics_connected":False,"analytics_error":None})
+            if not drive_disabled: providers["drive_error"]="Google credentials could not be refreshed. Reconnect Drive and try again."
+            if not youtube_disabled: providers["youtube_error"]="Google credentials could not be refreshed. Reconnect YouTube and try again."
+    if drive_disabled and drive_disabled.value=="true": providers["drive_error"]="Drive is disconnected from this MediaFlow workspace."
+    if youtube_disabled and youtube_disabled.value=="true":
+        providers["youtube_error"]="YouTube is disconnected from this MediaFlow workspace."
+        providers["analytics_error"]="YouTube Analytics is disconnected from this MediaFlow workspace."
     pause = publish_pause_status(u.id)
     connected=bool(providers["drive_connected"] and providers["youtube_connected"])
     return {"connected":connected,"oauth_connected":exists,**providers,"reconnect_required":bool(pause["reconnect_required"]),"publishing_paused":bool(pause["paused"]),"pause_reason":pause["reason"],"retry_after_seconds":pause["retry_after_seconds"]}
@@ -504,6 +532,9 @@ def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
         return RedirectResponse(url=s.frontend_origin.rstrip("/") + "/?google=error",status_code=303)
     user_id=record.user_id
     db.delete(record)
+    service_setting=db.get(AppSetting,"google_oauth_service:"+state)
+    authorized_service=service_setting.value if service_setting else "all"
+    if service_setting: db.delete(service_setting)
     db.commit()
     if error:
         logger.info("Google OAuth consent was not completed for user %s (provider error: %s)",user_id,error[:80])
@@ -545,6 +576,10 @@ def google_callback(code:str|None=None,state:str|None=None,error:str|None=None,
             conn.encrypted_token=encrypt(token_json)
         else:
             db.add(OAuthConnection(user_id=user_id,provider="google",encrypted_token=encrypt(token_json)))
+        if authorized_service in {"drive","all"}:
+            db.merge(AppSetting(key="google_disabled:"+user_id+":drive",value="false"))
+        if authorized_service in {"youtube","all"}:
+            db.merge(AppSetting(key="google_disabled:"+user_id+":youtube",value="false"))
         db.commit()
     except Exception as exc:
         db.rollback()
