@@ -33,38 +33,41 @@ def verify_google_services(token):
 
 
 
-def google_destination_details(token, configured_folder_id=None):
+def google_destination_details(token, configured_folder_id=None, services=None):
+    services=set(services or {"drive","youtube"})
     result={"drive_folder_name":None,"drive_folder_url":None,"youtube_channel_name":None,
             "youtube_channel_id":None,"analytics_connected":False,"analytics_error":None}
-    try:
-        drive=_google_service("drive",token)
-        if configured_folder_id:
-            folder=drive.files().get(fileId=configured_folder_id,fields="id,name,mimeType,webViewLink").execute()
-            result["drive_folder_name"]=folder.get("name") or "Configured Drive folder"
-            result["drive_folder_url"]=folder.get("webViewLink") or "https://drive.google.com/drive/folders/"+folder["id"]
-        else:
-            result["drive_folder_name"]="My Drive (root)"
-            result["drive_folder_url"]="https://drive.google.com/drive/my-drive"
-    except Exception:
-        pass
-    try:
-        youtube=_google_service("youtube",token)
-        channels=youtube.channels().list(part="id,snippet",mine=True,maxResults=1).execute().get("items",[])
-        if channels:
-            result["youtube_channel_id"]=channels[0].get("id")
-            result["youtube_channel_name"]=(channels[0].get("snippet") or {}).get("title")
-    except Exception:
-        pass
-    try:
-        analytics=_google_service("youtubeAnalytics",token)
-        from datetime import date,timedelta
-        end=date.today()-timedelta(days=2)
-        start=end-timedelta(days=7)
-        analytics.reports().query(ids="channel==MINE",startDate=start.isoformat(),
-                                  endDate=end.isoformat(),metrics="views").execute()
-        result["analytics_connected"]=True
-    except Exception as exc:
-        result["analytics_error"]=_connection_error(exc)
+    if "drive" in services:
+        try:
+            drive=_google_service("drive",token)
+            if configured_folder_id:
+                folder=drive.files().get(fileId=configured_folder_id,fields="id,name,mimeType,webViewLink").execute()
+                result["drive_folder_name"]=folder.get("name") or "Configured Drive folder"
+                result["drive_folder_url"]=folder.get("webViewLink") or "https://drive.google.com/drive/folders/"+folder["id"]
+            else:
+                result["drive_folder_name"]="My Drive (root)"
+                result["drive_folder_url"]="https://drive.google.com/drive/my-drive"
+        except Exception:
+            pass
+    if "youtube" in services:
+        try:
+            youtube=_google_service("youtube",token)
+            channels=youtube.channels().list(part="id,snippet",mine=True,maxResults=1).execute().get("items",[])
+            if channels:
+                result["youtube_channel_id"]=channels[0].get("id")
+                result["youtube_channel_name"]=(channels[0].get("snippet") or {}).get("title")
+        except Exception:
+            pass
+        try:
+            analytics=_google_service("youtubeAnalytics",token)
+            from datetime import date,timedelta
+            end=date.today()-timedelta(days=2)
+            start=end-timedelta(days=7)
+            analytics.reports().query(ids="channel==MINE",startDate=start.isoformat(),
+                                      endDate=end.isoformat(),metrics="views").execute()
+            result["analytics_connected"]=True
+        except Exception as exc:
+            result["analytics_error"]=_connection_error(exc)
     return result
 
 def _connection_error(exc):
