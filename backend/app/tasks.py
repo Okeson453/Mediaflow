@@ -139,10 +139,11 @@ def google_token(db, user_id, service="drive"):
         set_reconnect_required(user_id,message)
         raise GoogleReconnectRequired(message)
     conn = db.scalar(select(OAuthConnection).where(
-        OAuthConnection.user_id == user_id, OAuthConnection.provider == "google"))
+        OAuthConnection.user_id == user_id, OAuthConnection.provider == "google:"+service))
     if not conn:
-        set_reconnect_required(user_id, "Connect or reconnect Google before Drive archiving and YouTube publishing")
-        raise GoogleReconnectRequired("Connect Google before Drive archiving and YouTube publishing")
+        message=f"Connect or reconnect Google {service.title()} before continuing."
+        set_reconnect_required(user_id,message)
+        raise GoogleReconnectRequired(message)
     from google.oauth2.credentials import Credentials
     credentials = Credentials.from_authorized_user_info(json.loads(decrypt(conn.encrypted_token)))
     if credentials.expired:
