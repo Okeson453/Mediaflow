@@ -7,7 +7,7 @@ from importlib.util import find_spec
 from sqlalchemy import select, or_
 from .celery_app import celery
 from .db import SessionLocal
-from .models import VideoJob, VideoSegment, JobLog, Status, OAuthConnection
+from .models import VideoJob, VideoSegment, JobLog, Status, OAuthConnection, AppSetting
 from .services.downloader import download
 from .services.deepseek import generate_segment
 from .services.crypto import decrypt, encrypt
@@ -131,8 +131,13 @@ def log(db, job, stage, message):
     job.stage = stage
 
 
-def google_token(db, user_id):
-    """Return a current Google OAuth token; serialize refreshes with a database row lock."""
+def google_token(db, user_id, service="drive"):
+    """Return a current Google OAuth token for an enabled integration."""
+    disabled=db.get(AppSetting,"google_disabled:"+user_id+":"+service)
+    if disabled and disabled.value=="true":
+        message=f"Google {service.title()} is disconnected from this MediaFlow workspace. Reconnect it in Settings."
+        set_reconnect_required(user_id,message)
+        raise GoogleReconnectRequired(message)
     conn = db.scalar(select(OAuthConnection).where(
         OAuthConnection.user_id == user_id, OAuthConnection.provider == "google"))
     if not conn:
@@ -510,7 +515,7 @@ def publish_segment_task(self, segment_id):
             raise RuntimeError("Segment cannot publish before its Drive archive is verified")
         if not segment.title or not segment.description:
             raise RuntimeError("Segment metadata is incomplete; review or regenerate metadata first")
-        token = google_token(db, job.user_id)
+        token = google_token(db, job.user_id, service="youtube")
         if not segment.youtube_resumable_uri and not segment.youtube_resumable_progress:
             allowed, seconds_until_reset = reserve_youtube_upload_quota()
             if not allowed:
@@ -753,7 +758,7 @@ def verify_segment_processing_task(self, segment_id):
         job = db.get(VideoJob, segment.job_id)
         if not job:
             return
-        token = google_token(db, job.user_id)
+        token = google_token(db, job.user_id, service="youtube")
         if segment.processing_status == "thumbnail_retry" and segment.thumbnail_path and Path(segment.thumbnail_path).is_file():
             try:
                 youtube_set_thumbnail(token, segment.youtube_video_id, segment.thumbnail_path)
