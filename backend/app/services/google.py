@@ -11,26 +11,27 @@ def _google_service(name, token):
     return build(name, "v2" if name == "youtubeAnalytics" else "v3", http=google_api_http(credentials), cache_discovery=False)
 
 
-def verify_google_services(token):
-    """Verify usable Drive and YouTube access, not just the presence of a token row."""
-    result = {"drive_connected": False, "youtube_connected": False,
-              "drive_error": None, "youtube_error": None}
-    try:
-        drive = _google_service("drive", token)
-        drive.files().list(pageSize=1, fields="files(id)").execute()
-        result["drive_connected"] = True
-    except Exception as exc:
-        result["drive_error"] = _connection_error(exc)
-    try:
-        youtube = _google_service("youtube", token)
-        channels = youtube.channels().list(part="id", mine=True, maxResults=1).execute()
-        result["youtube_connected"] = bool(channels.get("items"))
-        if not result["youtube_connected"]:
-            result["youtube_error"] = "No YouTube channel is available for this Google account."
-    except Exception as exc:
-        result["youtube_error"] = _connection_error(exc)
+def verify_google_services(token, services=None):
+    """Verify only the APIs authorized by this service-specific credential."""
+    services=set(services or {"drive","youtube"})
+    result={"drive_connected":False,"youtube_connected":False,"drive_error":None,"youtube_error":None}
+    if "drive" in services:
+        try:
+            drive=_google_service("drive",token)
+            drive.files().list(pageSize=1,fields="files(id)").execute()
+            result["drive_connected"]=True
+        except Exception as exc:
+            result["drive_error"]=_connection_error(exc)
+    if "youtube" in services:
+        try:
+            youtube=_google_service("youtube",token)
+            channels=youtube.channels().list(part="id",mine=True,maxResults=1).execute()
+            result["youtube_connected"]=bool(channels.get("items"))
+            if not result["youtube_connected"]:
+                result["youtube_error"]="No YouTube channel is available for this Google account."
+        except Exception as exc:
+            result["youtube_error"]=_connection_error(exc)
     return result
-
 
 
 def google_destination_details(token, configured_folder_id=None, services=None):
