@@ -219,7 +219,9 @@ def maybe_cleanup_original(db, job):
     settings = get_settings()
     segments = db.scalars(select(VideoSegment).where(VideoSegment.job_id == job.id)).all()
     if not segments or not all(
-        s.drive_verified and s.processing_status in {"published", "rejected"}
+        s.drive_verified and s.drive_file_id and s.metadata_drive_file_id
+        and (not s.thumbnail_path or s.thumbnail_drive_file_id)
+        and s.processing_status in {"published", "rejected"}
         for s in segments
     ):
         return False
@@ -926,12 +928,23 @@ def cleanup_completed_sources():
         jobs = db.scalars(select(VideoJob).where(VideoJob.archived.is_(True), VideoJob.original_deleted.is_(False),
             VideoJob.status.in_([Status.published, Status.rejected]))).all()
         for job in jobs:
+            job_id = job.id
+            user_id = job.user_id
             try:
-                maybe_cleanup_original(db, job)
-                db.commit()
+                if maybe_cleanup_original(db, job):
+                    # Drive video, thumbnail (when present), and metadata objects
+                    # have been verified; every segment is terminal. Remove only
+                    # this completed job's transient DB rows. Users, OAuth tokens,
+                    # and workspace settings remain durable.
+                    db.delete(job)
+                    db.commit()
+                    log_event("completed_job_purged", job_id=job_id, user_id=user_id,
+                              reason="drive_verified_and_terminal")
+                else:
+                    db.commit()
             except Exception as exc:
                 db.rollback()
-                job = db.get(VideoJob, job.id)
+                job = db.get(VideoJob, job_id)
                 if job:
                     log(db, job, "cleanup_retry", str(exc)); db.commit()
     finally:
