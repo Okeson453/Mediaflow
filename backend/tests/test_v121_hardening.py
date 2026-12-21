@@ -215,7 +215,7 @@ def test_google_refresh_reloads_connection_under_row_lock():
 def test_google_oauth_credentials_are_persisted_and_refreshed_per_service():
     main = (ROOT / "app" / "main.py").read_text()
     tasks = (ROOT / "app" / "tasks.py").read_text()
-    migration = (ROOT / "alembic" / "versions" / "0007_google_oauth_isolation.py").read_text()
+    migration = (ROOT / "alembic" / "versions" / "0011_google_oauth_isolation.py").read_text()
     assert 'OAuthConnection.provider==provider' in main
     assert 'provider="google:"+authorized_service' in main
     assert 'prompt="consent select_account"' in main
