@@ -503,8 +503,8 @@ def google_status(db:Session=Depends(get_db),u:User=Depends(current_user)):
                 providers["analytics_error"]=details["analytics_error"]
         except Exception as exc:
             logger.warning("Google connection verification failed for user %s (%s)",u.id,type(exc).__name__)
-            if not drive_disabled: providers["drive_error"]="Google credentials could not be refreshed. Reconnect Drive and try again."
-            if not youtube_disabled: providers["youtube_error"]="Google credentials could not be refreshed. Reconnect YouTube and try again."
+            if not drive_disabled or drive_disabled.value!="true": providers["drive_error"]="Google credentials could not be refreshed. Reconnect Drive and try again."
+            if not youtube_disabled or youtube_disabled.value!="true": providers["youtube_error"]="Google credentials could not be refreshed. Reconnect YouTube and try again."
     if drive_disabled and drive_disabled.value=="true": providers["drive_error"]="Drive is disconnected from this MediaFlow workspace."
     if youtube_disabled and youtube_disabled.value=="true":
         providers["youtube_error"]="YouTube is disconnected from this MediaFlow workspace."
