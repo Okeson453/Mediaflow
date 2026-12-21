@@ -19,8 +19,10 @@ def test_individual_segment_rejection_route_exists():
 
 def test_cleanup_waits_for_segment_archive_and_terminal_workflow():
     tasks = (ROOT / "app" / "tasks.py").read_text()
-    assert 's.drive_verified and s.processing_status in {"published", "rejected"}' in tasks
+    assert 's.drive_verified and s.drive_file_id and s.metadata_drive_file_id' in tasks
     assert 'settings.original_retention_hours' in tasks
+    assert 'db.delete(job)' in tasks
+    assert 'completed_job_purged' in tasks
 
 
 def test_drive_artifact_uploads_use_idempotency_keys():
