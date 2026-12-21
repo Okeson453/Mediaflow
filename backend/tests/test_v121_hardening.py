@@ -210,3 +210,17 @@ def test_google_refresh_reloads_connection_under_row_lock():
     assert ".execution_options(populate_existing=True)" in refresh
     assert "credentials.refresh(google_token_request())" in refresh
     assert "db.rollback()" in refresh
+
+
+def test_google_oauth_credentials_are_persisted_and_refreshed_per_service():
+    main = (ROOT / "app" / "main.py").read_text()
+    tasks = (ROOT / "app" / "tasks.py").read_text()
+    migration = (ROOT / "alembic" / "versions" / "0007_google_oauth_isolation.py").read_text()
+    assert 'OAuthConnection.provider==provider' in main
+    assert 'provider="google:"+authorized_service' in main
+    assert 'prompt="consent select_account"' in main
+    assert 'include_granted_scopes="false"' in main
+    assert 'OAuthConnection.provider == "google:"+service' in tasks
+    assert "provider='google:drive' WHERE provider='google'" in migration
+    assert "google_disabled:" in migration and "youtube" in migration
+    assert 'service:str' in main[main.index('@app.get("/api/integrations/google/connect")'):main.index('@app.post("/api/integrations/google/{service}/disconnect")')]
