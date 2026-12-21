@@ -132,3 +132,21 @@ def test_google_connection_verification_does_not_claim_youtube_without_channel(m
     result = google_service.verify_google_services({"access_token": "not-printed"})
     assert result["youtube_connected"] is False
     assert result["youtube_error"] == "No YouTube channel is available for this Google account."
+
+
+def test_google_service_verification_never_touches_unrequested_provider(monkeypatch):
+    from app.services import google as google_service
+    calls=[]
+    class Request:
+        def execute(self): return {"items":[{"id":"channel"}]}
+    class Service:
+        def channels(self): return self
+        def list(self, **kwargs): return Request()
+    def build(name, token):
+        calls.append(name)
+        return Service()
+    monkeypatch.setattr(google_service, "_google_service", build)
+    result=google_service.verify_google_services({"token":"youtube-only"}, services={"youtube"})
+    assert calls == ["youtube"]
+    assert result["youtube_connected"] is True
+    assert result["drive_connected"] is False
