@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
+# Railway's custom startCommand can bypass the Docker ENTRYPOINT. Enforce the
+# same non-root runtime boundary here so every child process runs as mediaflow.
+if [ "$(id -u)" -eq 0 ]; then
+  mkdir -p /data/media
+  if [ ! -e /data/media/.mediaflow-owned-10001 ]; then
+    chown -R 10001:10001 /data/media
+    touch /data/media/.mediaflow-owned-10001
+    chown 10001:10001 /data/media/.mediaflow-owned-10001
+  fi
+  exec gosu 10001:10001 "$0" "$@"
+fi
+
 # Run the API and both Celery queues in one container so workers and the API
 # share the same /data/media filesystem.
 MEDIA_CONCURRENCY="${MEDIA_CONCURRENCY:-1}"
