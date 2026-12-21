@@ -8,5 +8,5 @@ RUN apt-get update \
 COPY deploy/egress-proxy/squid.conf /etc/squid/squid.conf
 COPY deploy/egress-proxy/entrypoint.sh /usr/local/bin/egress-entrypoint
 RUN chmod 0755 /usr/local/bin/egress-entrypoint
-EXPOSE 3128
+EXPOSE 3128 3129
 ENTRYPOINT ["/usr/local/bin/egress-entrypoint"]
