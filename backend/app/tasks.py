@@ -150,7 +150,7 @@ def google_token(db, user_id, service="drive"):
         # Multiple API/worker processes can observe the same expired access token.
         # Lock and reload the row so only one process refreshes the stored refresh token.
         conn = db.scalar(select(OAuthConnection).where(
-            OAuthConnection.user_id == user_id, OAuthConnection.provider == "google"
+            OAuthConnection.user_id == user_id, OAuthConnection.provider == "google:"+service
         ).with_for_update().execution_options(populate_existing=True))
         if not conn:
             db.rollback()
