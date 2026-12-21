@@ -25,3 +25,12 @@ def test_railway_startup_runs_api_and_both_worker_queues_together():
     assert "MEDIA_CONCURRENCY" in supervisor
     assert "PUBLISH_CONCURRENCY" in supervisor
     assert 'PIDS+=("$!")' in supervisor
+
+
+
+def test_health_endpoint_requires_both_celery_queue_consumers():
+    main_source = (BACKEND / "app" / "main.py").read_text()
+
+    assert "celery.control.inspect(timeout=2).active_queues()" in main_source
+    assert 'missing_queues={"media","publish"}-worker_queues' in main_source
+    assert '"workers":{"media":"ok","publish":"ok"}' in main_source
