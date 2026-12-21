@@ -467,7 +467,7 @@ def google_connect(service:str,db:Session=Depends(get_db),u:User=Depends(current
 def google_disconnect(service:str,db:Session=Depends(get_db),u:User=Depends(current_user)):
     if service not in {"drive","youtube"}:
         raise HTTPException(404,"Unknown Google integration")
-    # Workspace unlink only: Drive and YouTube currently share one Google OAuth token.
+    # Remove only the credential belonging to the selected integration.
     conn=db.scalar(select(OAuthConnection).where(OAuthConnection.user_id==u.id,OAuthConnection.provider=="google:"+service).with_for_update())
     if conn: db.delete(conn)
     db.merge(AppSetting(key="google_disabled:"+u.id+":"+service,value="true"))
