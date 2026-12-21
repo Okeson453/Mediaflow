@@ -274,8 +274,6 @@ def process_job(self, job_id):
             log(db, job, "paused", "Automatic clipping is disabled. Enable clipping to begin the segment-only pipeline.")
             db.commit()
             return
-        if settings.deepseek_enabled and not settings.deepseek_api_key:
-            raise RuntimeError("DEEPSEEK_API_KEY must be configured before processing a video")
         if settings.transcription_enabled and find_spec("faster_whisper") is None:
             raise RuntimeError("faster-whisper is missing; install backend requirements or disable transcription")
         if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
