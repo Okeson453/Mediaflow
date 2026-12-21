@@ -14,7 +14,7 @@ cryptography==51.0.1
 yt-dlp==2026.12.6
 google-api-python-client==2.169.0
 google-auth-oauthlib==1.2.2
-google-auth-httplib2==0.2.0
+google-auth-httplib2==0.4.4
 httpx==0.28.1
 python-multipart==0.0.36
 pytest==8.3.5
