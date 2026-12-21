@@ -237,3 +237,7 @@ header .menu:hover{border-color:var(--amber);color:var(--navy);background:var(--
 .provider-identity small{color:#687b91;font-size:8px;font-weight:800;letter-spacing:.09em}
 .provider-identity strong{color:#17375f;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
 .provider-identity a{color:#1674c7;font-size:10px;font-weight:700;text-decoration:none}
+
+.provider-disconnect{align-self:flex-start;border:1px solid rgba(190,65,65,.24);border-radius:8px;background:rgba(255,245,245,.85);color:#a33434;padding:7px 10px;font:600 11px inherit;cursor:pointer}
+.provider-disconnect:hover{background:#fff0f0;border-color:rgba(190,65,65,.45)}
+.provider-disconnect:focus-visible{outline:2px solid #a33434;outline-offset:2px}
