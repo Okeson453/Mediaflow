@@ -103,7 +103,18 @@ def health(db:Session=Depends(get_db)):
     finally:
         if client is not None:
             client.close()
-    return {"status":"ok","database":"ok","redis":"ok"}
+    # A live API with no queue consumers is not ready to process media or publish.
+    # Check the actual queue subscriptions, not just whether Redis accepts PING.
+    try:
+        active_queues=celery.control.inspect(timeout=2).active_queues() or {}
+        worker_queues={queue.get("name") for queues in active_queues.values() for queue in queues}
+        missing_queues={"media","publish"}-worker_queues
+        if missing_queues:
+            raise RuntimeError("Missing Celery queue consumers: "+", ".join(sorted(missing_queues)))
+    except Exception as exc:
+        logger.error("Health check Celery worker probe failed (%s)", type(exc).__name__)
+        raise HTTPException(503,"A required background worker is unavailable")
+    return {"status":"ok","database":"ok","redis":"ok","workers":{"media":"ok","publish":"ok"}}
 @app.post("/api/auth/login")
 def login(request:Request,form:OAuth2PasswordRequestForm=Depends(),db:Session=Depends(get_db)):
     client_ip=request.client.host if request.client else "unknown"
