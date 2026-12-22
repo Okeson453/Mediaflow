@@ -47,6 +47,10 @@ echo "Starting MediaFlow publishing worker (concurrency=$PUBLISH_CONCURRENCY)"
 celery -A app.celery_app.celery worker "${COMMON_ARGS[@]}" --queues=publish --concurrency="$PUBLISH_CONCURRENCY" --hostname=publish@%h &
 PIDS+=("$!")
 
+echo "Starting MediaFlow Celery beat scheduler"
+celery -A app.celery_app.celery beat --loglevel=INFO --schedule=/tmp/celerybeat-schedule &
+PIDS+=("$!")
+
 echo "Starting MediaFlow API on port $PORT"
 uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --no-access-log &
 PIDS+=("$!")
