@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     networks: [app_net]
     environment: {POSTGRES_USER: mediaflow, POSTGRES_PASSWORD: mediaflow, POSTGRES_DB: mediaflow}
     volumes: [pgdata:/var/lib/postgresql/data]
